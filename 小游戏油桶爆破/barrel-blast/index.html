@@ -1,0 +1,2259 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>💥 油桶爆破 - Barrel Blast</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #0a0a1a;
+            overflow: hidden;
+            font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+            user-select: none;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        #ui-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        #ui-overlay > * {
+            pointer-events: auto;
+        }
+
+        .top-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 15px 25px;
+            background: linear-gradient(180deg, rgba(0,0,0,0.6) 0%, transparent 100%);
+        }
+
+        .level-info {
+            color: #fff;
+            font-size: 20px;
+            font-weight: bold;
+            text-shadow: 0 2px 8px rgba(0,0,0,0.5);
+        }
+
+        .level-info span {
+            color: #ff9f43;
+        }
+
+        .barrel-count {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: #fff;
+            font-size: 18px;
+            background: rgba(255,255,255,0.1);
+            padding: 8px 16px;
+            border-radius: 20px;
+            backdrop-filter: blur(10px);
+        }
+
+        .barrel-count .icon {
+            font-size: 22px;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 10px;
+        }
+
+        .btn {
+            background: rgba(255,255,255,0.12);
+            color: #fff;
+            border: 1px solid rgba(255,255,255,0.2);
+            padding: 8px 18px;
+            border-radius: 12px;
+            cursor: pointer;
+            font-size: 14px;
+            backdrop-filter: blur(10px);
+            transition: all 0.2s;
+        }
+
+        .btn:hover {
+            background: rgba(255,255,255,0.25);
+            transform: translateY(-1px);
+        }
+
+        /* Modal styles */
+        .modal-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.7);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            backdrop-filter: blur(5px);
+            z-index: 100;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+
+        .modal-overlay.show {
+            opacity: 1;
+        }
+
+        .modal {
+            background: linear-gradient(145deg, #1a1a3e, #0d0d2b);
+            border: 1px solid rgba(255,255,255,0.15);
+            border-radius: 24px;
+            padding: 40px 50px;
+            text-align: center;
+            color: #fff;
+            transform: scale(0.8);
+            transition: transform 0.3s;
+            min-width: 360px;
+        }
+
+        .modal-overlay.show .modal {
+            transform: scale(1);
+        }
+
+        .modal h2 {
+            font-size: 32px;
+            margin-bottom: 10px;
+        }
+
+        .modal .subtitle {
+            font-size: 16px;
+            color: #aaa;
+            margin-bottom: 25px;
+        }
+
+        .stars {
+            font-size: 42px;
+            margin: 15px 0;
+            letter-spacing: 8px;
+        }
+
+        .stars .star-empty {
+            opacity: 0.2;
+        }
+
+        .modal-btn {
+            background: linear-gradient(135deg, #ff6b35, #ff9f43);
+            color: #fff;
+            border: none;
+            padding: 14px 40px;
+            border-radius: 14px;
+            cursor: pointer;
+            font-size: 18px;
+            font-weight: bold;
+            margin: 8px;
+            transition: all 0.2s;
+            box-shadow: 0 4px 15px rgba(255,107,53,0.4);
+        }
+
+        .modal-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(255,107,53,0.6);
+        }
+
+        .modal-btn.secondary {
+            background: rgba(255,255,255,0.1);
+            box-shadow: none;
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+
+        .modal-btn.secondary:hover {
+            background: rgba(255,255,255,0.2);
+            box-shadow: none;
+        }
+
+        /* Start screen */
+        .start-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(145deg, #0a0a2e, #1a0a2e);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 200;
+        }
+
+        .start-screen h1 {
+            font-size: 64px;
+            color: #fff;
+            margin-bottom: 10px;
+            text-shadow: 0 0 30px rgba(255,107,53,0.5);
+        }
+
+        .start-screen .game-subtitle {
+            font-size: 20px;
+            color: #888;
+            margin-bottom: 50px;
+        }
+
+        .start-btn {
+            background: linear-gradient(135deg, #ff6b35, #ff9f43);
+            color: #fff;
+            border: none;
+            padding: 18px 60px;
+            border-radius: 16px;
+            cursor: pointer;
+            font-size: 22px;
+            font-weight: bold;
+            transition: all 0.3s;
+            box-shadow: 0 4px 20px rgba(255,107,53,0.4);
+            animation: pulse 2s ease-in-out infinite;
+        }
+
+        .start-btn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 6px 30px rgba(255,107,53,0.6);
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.03); }
+        }
+
+        .hint-text {
+            position: absolute;
+            bottom: 60px;
+            color: #555;
+            font-size: 14px;
+        }
+
+        /* Level select */
+        .level-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 12px;
+            margin: 20px 0;
+        }
+
+        .level-tile {
+            background: rgba(255,255,255,0.08);
+            border: 1px solid rgba(255,255,255,0.12);
+            border-radius: 14px;
+            padding: 18px;
+            cursor: pointer;
+            transition: all 0.2s;
+            text-align: center;
+        }
+
+        .level-tile:hover {
+            background: rgba(255,255,255,0.15);
+            transform: translateY(-2px);
+        }
+
+        .level-tile.locked {
+            opacity: 0.35;
+            cursor: not-allowed;
+        }
+
+        .level-tile .num {
+            font-size: 24px;
+            font-weight: bold;
+            color: #fff;
+        }
+
+        .level-tile .mini-stars {
+            font-size: 14px;
+            margin-top: 5px;
+        }
+
+        /* ============ Level Editor Styles ============ */
+        .editor-sidebar {
+            position: absolute;
+            top: 0;
+            right: 0;
+            width: 280px;
+            height: 100%;
+            background: linear-gradient(180deg, #1a1a3e 0%, #0d0d2b 100%);
+            border-left: 1px solid rgba(255,255,255,0.1);
+            padding: 15px;
+            overflow-y: auto;
+            z-index: 50;
+            pointer-events: auto;
+        }
+
+        .editor-sidebar h3 {
+            color: #ff9f43;
+            font-size: 16px;
+            margin: 12px 0 8px;
+            padding-bottom: 6px;
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+        }
+
+        .editor-sidebar h3:first-child {
+            margin-top: 0;
+        }
+
+        .editor-tool-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+
+        .editor-tool-btn {
+            background: rgba(255,255,255,0.08);
+            border: 2px solid rgba(255,255,255,0.12);
+            border-radius: 10px;
+            padding: 10px 8px;
+            color: #fff;
+            cursor: pointer;
+            text-align: center;
+            font-size: 13px;
+            transition: all 0.2s;
+        }
+
+        .editor-tool-btn:hover {
+            background: rgba(255,255,255,0.15);
+        }
+
+        .editor-tool-btn.active {
+            border-color: #ff9f43;
+            background: rgba(255,159,67,0.15);
+        }
+
+        .editor-tool-btn .tool-icon {
+            font-size: 24px;
+            display: block;
+            margin-bottom: 4px;
+        }
+
+        .editor-input-group {
+            margin-bottom: 8px;
+        }
+
+        .editor-input-group label {
+            color: #aaa;
+            font-size: 12px;
+            display: block;
+            margin-bottom: 3px;
+        }
+
+        .editor-input-group input, .editor-input-group select {
+            width: 100%;
+            background: rgba(255,255,255,0.08);
+            border: 1px solid rgba(255,255,255,0.15);
+            border-radius: 6px;
+            color: #fff;
+            padding: 6px 10px;
+            font-size: 13px;
+        }
+
+        .editor-input-group input:focus, .editor-input-group select:focus {
+            outline: none;
+            border-color: #ff9f43;
+        }
+
+        .editor-action-btn {
+            width: 100%;
+            padding: 10px;
+            border-radius: 10px;
+            border: none;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: bold;
+            margin-bottom: 6px;
+            transition: all 0.2s;
+        }
+
+        .editor-action-btn:hover {
+            transform: translateY(-1px);
+        }
+
+        .editor-action-btn.primary {
+            background: linear-gradient(135deg, #ff6b35, #ff9f43);
+            color: #fff;
+        }
+
+        .editor-action-btn.green {
+            background: linear-gradient(135deg, #2ed573, #7bed9f);
+            color: #000;
+        }
+
+        .editor-action-btn.blue {
+            background: linear-gradient(135deg, #3498db, #74b9ff);
+            color: #fff;
+        }
+
+        .editor-action-btn.gray {
+            background: rgba(255,255,255,0.12);
+            color: #fff;
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+
+        .editor-action-btn.red {
+            background: linear-gradient(135deg, #e74c3c, #ff6b81);
+            color: #fff;
+        }
+
+        .editor-item-list {
+            max-height: 150px;
+            overflow-y: auto;
+            margin-bottom: 8px;
+        }
+
+        .editor-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 5px 8px;
+            background: rgba(255,255,255,0.05);
+            border-radius: 6px;
+            margin-bottom: 3px;
+            font-size: 12px;
+            color: #ccc;
+        }
+
+        .editor-item.selected {
+            background: rgba(255,159,67,0.2);
+            border: 1px solid rgba(255,159,67,0.4);
+        }
+
+        .editor-item button {
+            background: rgba(255,60,60,0.3);
+            border: none;
+            color: #ff6b81;
+            border-radius: 4px;
+            padding: 2px 6px;
+            cursor: pointer;
+            font-size: 11px;
+        }
+
+        .editor-top-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 15px;
+            background: linear-gradient(180deg, rgba(0,0,0,0.7) 0%, transparent 100%);
+        }
+
+        .editor-top-bar .title {
+            color: #ff9f43;
+            font-size: 18px;
+            font-weight: bold;
+        }
+
+        .editor-checkbox {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: #ccc;
+            font-size: 13px;
+            margin-bottom: 8px;
+        }
+
+        .editor-checkbox input[type="checkbox"] {
+            accent-color: #ff9f43;
+            width: 16px;
+            height: 16px;
+        }
+
+        .editor-separator {
+            height: 1px;
+            background: rgba(255,255,255,0.08);
+            margin: 10px 0;
+        }
+
+        .editor-hint {
+            color: #666;
+            font-size: 11px;
+            line-height: 1.5;
+            margin-top: 6px;
+        }
+
+        /* JSON modal */
+        .json-modal-overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.8);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+        .json-modal {
+            background: #1a1a3e;
+            border: 1px solid rgba(255,255,255,0.15);
+            border-radius: 16px;
+            padding: 24px;
+            width: 600px;
+            max-height: 80vh;
+            color: #fff;
+        }
+        .json-modal h3 {
+            margin-bottom: 12px;
+            color: #ff9f43;
+        }
+        .json-modal textarea {
+            width: 100%;
+            height: 300px;
+            background: #0a0a2e;
+            border: 1px solid rgba(255,255,255,0.15);
+            border-radius: 8px;
+            color: #ddd;
+            font-family: 'Consolas', 'Courier New', monospace;
+            font-size: 12px;
+            padding: 10px;
+            resize: vertical;
+        }
+        .json-modal textarea:focus {
+            outline: none;
+            border-color: #ff9f43;
+        }
+        .json-modal-btns {
+            display: flex;
+            gap: 8px;
+            margin-top: 12px;
+            justify-content: flex-end;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+    <div id="ui-overlay"></div>
+
+    <script>
+    // ============================================================
+    //  🎮 油桶爆破 - Barrel Blast
+    //  核心物理益智游戏
+    // ============================================================
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const uiOverlay = document.getElementById('ui-overlay');
+
+    // ---- Canvas sizing ----
+    function resizeCanvas() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // ============================================================
+    //  Constants & Config
+    // ============================================================
+    const PHYSICS = {
+        friction: 0.997,
+        gravity: 0.05,
+        restitution: 0.65,
+        explosionForce: 28,
+        explosionRadius: 300,
+        minVelocity: 0.05,
+        wallBounce: 0.55
+    };
+
+    // ============================================================
+    //  Game State
+    // ============================================================
+    let gameState = {
+        screen: 'start', // start, playing, paused, win, fail, select
+        currentLevel: 0,
+        barrelsUsed: 0,
+        totalBarrels: 0,
+        levelProgress: [], // stars per level
+        ball: null,
+        barrels: [],
+        walls: [],
+        waterZones: [], // 水域区域 [{x, y, w, h}]
+        goal: null,
+        particles: [],
+        explosions: [],
+        shockwaves: [],
+        settled: false,
+        settledTimer: 0
+    };
+
+    // ============================================================
+    //  Level Definitions
+    // ============================================================
+    // ============================================================
+    //  Level Design (全部经过物理模拟验证可通关)
+    //  坐标系: 1200 x 600, 地面 y=500
+    //  爆炸半径300, 爆炸力28, 摩擦0.997, 重力0.05
+    // ============================================================
+    const LEVELS = [
+        {
+            // 第1关：入门教学 - 点左桶推球向右
+            name: "初次爆破",
+            description: "点击油桶，将小球推进球门！",
+            barrels: 3,
+            ball: { x: 250, y: 470 },
+            goal: { x: 850, y: 440, width: 80, height: 120 },
+            barrelPositions: [
+                { x: 150, y: 470 },
+                { x: 500, y: 470 },
+                { x: 700, y: 470 }
+            ],
+            walls: [
+                { x: 0, y: 500, w: 1200, h: 30 },
+            ]
+        },
+        {
+            // 第2关：先推到中间再推上高台
+            name: "登高望远",
+            description: "利用爆炸将球推上高台！",
+            barrels: 3,
+            ball: { x: 200, y: 470 },
+            goal: { x: 900, y: 340, width: 80, height: 120 },
+            barrelPositions: [
+                { x: 100, y: 490 },
+                { x: 400, y: 450 },
+                { x: 700, y: 350 }
+            ],
+            walls: [
+                { x: 0, y: 500, w: 600, h: 30 },
+                { x: 600, y: 400, w: 600, h: 30 },
+                { x: 600, y: 400, w: 30, h: 130 },
+            ]
+        },
+        {
+            // 第3关：把球炸飞过中间的高墙
+            name: "翻墙入门",
+            description: "把球炸飞过障碍墙！",
+            barrels: 3,
+            ball: { x: 250, y: 440 },
+            goal: { x: 850, y: 440, width: 80, height: 120 },
+            barrelPositions: [
+                { x: 200, y: 490 },
+                { x: 300, y: 490 },
+                { x: 750, y: 470 }
+            ],
+            walls: [
+                { x: 0, y: 500, w: 1200, h: 30 },
+                { x: 500, y: 280, w: 25, h: 220 },
+            ]
+        },
+        {
+            // 第4关：球在上层，需从缺口落到下层球门
+            name: "楼层穿越",
+            description: "从上层掉到下层进球！",
+            barrels: 4,
+            ball: { x: 150, y: 220 },
+            goal: { x: 950, y: 440, width: 80, height: 120 },
+            barrelPositions: [
+                { x: 80, y: 230 },
+                { x: 350, y: 220 },
+                { x: 800, y: 470 },
+                { x: 900, y: 470 }
+            ],
+            walls: [
+                { x: 0, y: 500, w: 1200, h: 30 },
+                { x: 0, y: 260, w: 500, h: 20 },
+                { x: 650, y: 260, w: 550, h: 20 },
+                { x: 0, y: 100, w: 1200, h: 20 },
+            ]
+        },
+        {
+            // 第5关：球门在左下，需要利用角度和反弹
+            name: "墙壁反弹",
+            description: "巧妙利用角度进球！",
+            barrels: 3,
+            ball: { x: 300, y: 200 },
+            goal: { x: 100, y: 440, width: 80, height: 120 },
+            barrelPositions: [
+                { x: 380, y: 200 },
+                { x: 300, y: 300 },
+                { x: 150, y: 470 }
+            ],
+            walls: [
+                { x: 0, y: 500, w: 1200, h: 30 },
+                { x: 0, y: 100, w: 1200, h: 20 },
+                { x: 150, y: 300, w: 300, h: 20 },
+            ]
+        },
+        {
+            // 第6关：空中走廊 - 球从地面经爆炸飞上右侧高台
+            name: "空中走廊",
+            description: "炸上高台，一步登天！",
+            barrels: 4,
+            ball: { x: 200, y: 470 },
+            goal: { x: 1000, y: 280, width: 80, height: 120 },
+            barrelPositions: [
+                { x: 100, y: 490 },
+                { x: 400, y: 490 },
+                { x: 580, y: 490 },
+                { x: 950, y: 320 }
+            ],
+            walls: [
+                // 底层完整地板
+                { x: 0, y: 500, w: 1200, h: 30 },
+                // 上层平台（右半部分，球门在上面）
+                { x: 750, y: 350, w: 450, h: 20 },
+                // 天花板
+                { x: 0, y: 100, w: 1200, h: 20 },
+            ]
+        },
+        {
+            // 第7关：迷宫脱困 - 球被困在左侧封闭区，需炸出来（无连锁）
+            name: "迷宫脱困",
+            description: "球被困住了！炸开一条路！",
+            barrels: 5,
+            ball: { x: 180, y: 350 },
+            goal: { x: 1050, y: 440, width: 80, height: 120 },
+            barrelPositions: [
+                { x: 100, y: 370 },
+                { x: 280, y: 250 },
+                { x: 450, y: 470 },
+                { x: 650, y: 300 },
+                { x: 850, y: 470 }
+            ],
+            walls: [
+                // 地板
+                { x: 0, y: 500, w: 1200, h: 30 },
+                // 天花板
+                { x: 0, y: 80, w: 1200, h: 20 },
+                // 左侧封闭区顶部
+                { x: 0, y: 200, w: 350, h: 20 },
+                // 左侧封闭区右墙（上半部分，留底部缺口）
+                { x: 350, y: 200, w: 20, h: 200 },
+                // 中间隔墙（从顶部往下，留底部缺口）
+                { x: 570, y: 80, w: 20, h: 300 },
+                // 右侧上方平台
+                { x: 700, y: 350, w: 200, h: 20 },
+            ]
+        },
+        {
+            // 第8关：连锁入门 - 首次引入连锁爆炸机制，简单直线教学
+            name: "连锁入门",
+            description: "💡 新机制：油桶会连锁爆炸！点一个桶，附近的桶也会被引爆！",
+            barrels: 4,
+            chainReaction: true,
+            ball: { x: 150, y: 470 },
+            goal: { x: 1000, y: 440, width: 80, height: 120 },
+            barrelPositions: [
+                { x: 80, y: 480 },
+                { x: 230, y: 475 },
+                { x: 380, y: 470 },
+                { x: 530, y: 465 }
+            ],
+            walls: [
+                // 完整地板
+                { x: 0, y: 500, w: 1200, h: 30 },
+                // 天花板
+                { x: 0, y: 100, w: 1200, h: 20 },
+                // 矮墙（球需要被连锁推力飞过）
+                { x: 650, y: 350, w: 20, h: 150 },
+            ]
+        },
+        {
+            // 第9关：连锁高台 - 用连锁爆炸把球推上高台
+            name: "连锁高台",
+            description: "连锁爆炸的推力能把球炸上天！",
+            barrels: 5,
+            chainReaction: true,
+            ball: { x: 200, y: 470 },
+            goal: { x: 1000, y: 290, width: 80, height: 120 },
+            barrelPositions: [
+                { x: 120, y: 490 },
+                { x: 270, y: 485 },
+                { x: 420, y: 480 },
+                { x: 570, y: 475 },
+                { x: 950, y: 330 }
+            ],
+            walls: [
+                // 完整地板
+                { x: 0, y: 500, w: 1200, h: 30 },
+                // 天花板
+                { x: 0, y: 100, w: 1200, h: 20 },
+                // 右侧高台（球门所在）
+                { x: 750, y: 360, w: 450, h: 20 },
+            ]
+        },
+        {
+            // 第10关：终极炼狱 - 连锁+两道墙，终极考验
+            name: "终极炼狱",
+            description: "集大成的最终考验！你准备好了吗？",
+            barrels: 6,
+            chainReaction: true,
+            ball: { x: 150, y: 470 },
+            goal: { x: 1050, y: 440, width: 80, height: 120 },
+            barrelPositions: [
+                { x: 80, y: 480 },
+                { x: 230, y: 475 },
+                { x: 380, y: 470 },
+                { x: 560, y: 465 },
+                { x: 720, y: 490 },
+                { x: 950, y: 480 }
+            ],
+            walls: [
+                // 完整地板
+                { x: 0, y: 500, w: 1200, h: 30 },
+                // 天花板
+                { x: 0, y: 100, w: 1200, h: 20 },
+                // 竖墙1（从天花板往下，留底部通道 y:380-500）
+                { x: 480, y: 100, w: 20, h: 280 },
+                // 竖墙2（从天花板往下，留底部通道 y:400-500）
+                { x: 820, y: 100, w: 20, h: 300 },
+            ]
+        },
+        {
+            // 第11关：浮力初体验 - 首次引入水域，球落入水中会上浮
+            // 球在左侧地面，右侧是一个大水池，球门在水面上方的高台
+            // 玩法：先用桶把球炸进水里，球浮上来后用水面附近的桶炸到高台上
+            name: "浮力初体验",
+            description: "💡 新机制：水域！球入水会浮起来！",
+            barrels: 4,
+            ball: { x: 200, y: 470 },
+            goal: { x: 950, y: 220, width: 80, height: 120 },
+            barrelPositions: [
+                { x: 100, y: 490 },
+                { x: 350, y: 490 },
+                { x: 700, y: 340 },
+                { x: 900, y: 260 }
+            ],
+            waterZones: [
+                { x: 500, y: 350, w: 400, h: 150 }
+            ],
+            walls: [
+                // 地板
+                { x: 0, y: 500, w: 1200, h: 30 },
+                // 天花板
+                { x: 0, y: 100, w: 1200, h: 20 },
+                // 水池底部和侧壁（兜住水域范围内的球）
+                { x: 500, y: 500, w: 400, h: 20 },
+                // 右侧高台（球门所在）
+                { x: 850, y: 290, w: 350, h: 20 },
+            ]
+        },
+        {
+            // 第12关：水火交融 - 水域+连锁爆炸
+            // 球从高处落入水中，水池内有连锁桶，需要利用水中浮力+连锁爆炸把球推过墙到右侧球门
+            name: "水火交融",
+            description: "水中也能爆炸！连锁推力+浮力=无限可能！",
+            barrels: 5,
+            chainReaction: true,
+            ball: { x: 200, y: 180 },
+            goal: { x: 1050, y: 440, width: 80, height: 120 },
+            barrelPositions: [
+                { x: 150, y: 200 },
+                { x: 300, y: 380 },
+                { x: 450, y: 390 },
+                { x: 600, y: 400 },
+                { x: 900, y: 480 }
+            ],
+            waterZones: [
+                { x: 200, y: 300, w: 500, h: 200 }
+            ],
+            walls: [
+                // 地板
+                { x: 0, y: 500, w: 1200, h: 30 },
+                // 天花板
+                { x: 0, y: 100, w: 1200, h: 20 },
+                // 左侧小平台（球的起始位置）
+                { x: 0, y: 230, w: 280, h: 20 },
+                // 水池底部
+                { x: 200, y: 500, w: 500, h: 20 },
+                // 中间隔墙（从天花板往下，留底部通道 y:420-500）
+                { x: 750, y: 100, w: 20, h: 320 },
+            ]
+        },
+        {
+            // 第13关：深海迷宫 - 水域+连锁+多段挑战
+            // 两个水池，球需要经过第一个水池浮上来，过墙，再通过第二个水池到达球门
+            name: "深海迷宫",
+            description: "双水池+连锁+隔墙，终极水域挑战！",
+            barrels: 6,
+            chainReaction: true,
+            ball: { x: 120, y: 470 },
+            goal: { x: 1050, y: 200, width: 80, height: 120 },
+            barrelPositions: [
+                { x: 60, y: 490 },
+                { x: 200, y: 380 },
+                { x: 350, y: 390 },
+                { x: 600, y: 490 },
+                { x: 800, y: 340 },
+                { x: 1000, y: 250 }
+            ],
+            waterZones: [
+                { x: 100, y: 320, w: 350, h: 180 },
+                { x: 700, y: 280, w: 300, h: 220 }
+            ],
+            walls: [
+                // 地板
+                { x: 0, y: 500, w: 1200, h: 30 },
+                // 天花板
+                { x: 0, y: 100, w: 1200, h: 20 },
+                // 第一个水池底
+                { x: 100, y: 500, w: 350, h: 20 },
+                // 中间隔墙（留底部缺口 y:430-500）
+                { x: 500, y: 100, w: 20, h: 330 },
+                // 第二个水池底
+                { x: 700, y: 500, w: 300, h: 20 },
+                // 右上方高台（球门所在）
+                { x: 950, y: 260, w: 250, h: 20 },
+            ]
+        }
+    ];
+
+    // ============================================================
+    //  Utility Functions
+    // ============================================================
+    function dist(a, b) {
+        return Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2);
+    }
+
+    function lerp(a, b, t) {
+        return a + (b - a) * t;
+    }
+
+    function clamp(v, min, max) {
+        return Math.max(min, Math.min(max, v));
+    }
+
+    function randomRange(min, max) {
+        return Math.random() * (max - min) + min;
+    }
+
+    // ============================================================
+    //  Coordinate Scaling (design size → screen size)
+    // ============================================================
+    const DESIGN_W = 1200;
+    const DESIGN_H = 600;
+
+    function getScale() {
+        const sx = canvas.width / DESIGN_W;
+        const sy = canvas.height / DESIGN_H;
+        return Math.min(sx, sy);
+    }
+
+    function getOffset() {
+        const s = getScale();
+        return {
+            x: (canvas.width - DESIGN_W * s) / 2,
+            y: (canvas.height - DESIGN_H * s) / 2
+        };
+    }
+
+    function toScreen(x, y) {
+        const s = getScale();
+        const o = getOffset();
+        return { x: x * s + o.x, y: y * s + o.y };
+    }
+
+    function toWorld(sx, sy) {
+        const s = getScale();
+        const o = getOffset();
+        return { x: (sx - o.x) / s, y: (sy - o.y) / s };
+    }
+
+    // ============================================================
+    //  Particle System
+    // ============================================================
+    class Particle {
+        constructor(x, y, vx, vy, color, size, life, type = 'circle') {
+            this.x = x; this.y = y;
+            this.vx = vx; this.vy = vy;
+            this.color = color;
+            this.size = size;
+            this.maxLife = life;
+            this.life = life;
+            this.type = type;
+            this.rotation = Math.random() * Math.PI * 2;
+            this.rotSpeed = randomRange(-0.1, 0.1);
+        }
+
+        update() {
+            this.x += this.vx;
+            this.y += this.vy;
+            this.vy += 0.08;
+            this.vx *= 0.99;
+            this.life--;
+            this.rotation += this.rotSpeed;
+        }
+
+        draw(ctx) {
+            const alpha = this.life / this.maxLife;
+            const s = getScale();
+            const o = getOffset();
+            const sx = this.x * s + o.x;
+            const sy = this.y * s + o.y;
+            const ss = this.size * s * alpha;
+
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            ctx.translate(sx, sy);
+            ctx.rotate(this.rotation);
+
+            if (this.type === 'circle') {
+                ctx.beginPath();
+                ctx.arc(0, 0, ss, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+            } else if (this.type === 'debris') {
+                ctx.fillStyle = this.color;
+                ctx.fillRect(-ss, -ss * 0.5, ss * 2, ss);
+            } else if (this.type === 'spark') {
+                ctx.beginPath();
+                ctx.moveTo(0, -ss * 2);
+                ctx.lineTo(ss * 0.5, 0);
+                ctx.lineTo(0, ss * 2);
+                ctx.lineTo(-ss * 0.5, 0);
+                ctx.closePath();
+                ctx.fillStyle = this.color;
+                ctx.fill();
+            }
+
+            ctx.restore();
+        }
+
+        get alive() { return this.life > 0; }
+    }
+
+    // ============================================================
+    //  Shockwave Effect
+    // ============================================================
+    class Shockwave {
+        constructor(x, y, maxRadius) {
+            this.x = x; this.y = y;
+            this.radius = 0;
+            this.maxRadius = maxRadius;
+            this.life = 1;
+        }
+
+        update() {
+            this.radius += (this.maxRadius - this.radius) * 0.12;
+            this.life -= 0.03;
+        }
+
+        draw(ctx) {
+            const s = getScale();
+            const o = getOffset();
+            const sx = this.x * s + o.x;
+            const sy = this.y * s + o.y;
+            const sr = this.radius * s;
+
+            ctx.save();
+            ctx.globalAlpha = this.life * 0.4;
+            ctx.beginPath();
+            ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+            ctx.strokeStyle = '#ff9f43';
+            ctx.lineWidth = 3 * s * this.life;
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        get alive() { return this.life > 0; }
+    }
+
+    // ============================================================
+    //  Game Objects
+    // ============================================================
+    class Ball {
+        constructor(x, y) {
+            this.x = x; this.y = y;
+            this.vx = 0; this.vy = 0;
+            this.radius = 15;
+            this.trail = [];
+            this.inWater = false;
+            this._wasInWater = false;
+            this.waterDepth = 0;
+            this.waterSurface = 0;
+        }
+
+        update() {
+            // 检测球是否在水中
+            this.inWater = false;
+            this.waterDepth = 0;
+            for (const wz of gameState.waterZones) {
+                if (this.x > wz.x && this.x < wz.x + wz.w &&
+                    this.y > wz.y && this.y < wz.y + wz.h) {
+                    this.inWater = true;
+                    this.waterDepth = (this.y - wz.y) / wz.h; // 0=水面, 1=底部
+                    this.waterSurface = wz.y;
+                    break;
+                }
+            }
+
+            if (this.inWater) {
+                // 水中物理：浮力抵消大部分重力，水阻减速
+                const buoyancy = -0.08; // 向上的浮力（比重力大→球会上浮）
+                this.vy += PHYSICS.gravity + buoyancy;
+                this.vx *= 0.985; // 水阻力（横向）
+                this.vy *= 0.985; // 水阻力（纵向）
+
+                // 入水瞬间产生气泡
+                if (!this._wasInWater) {
+                    this._wasInWater = true;
+                    for (let i = 0; i < 12; i++) {
+                        gameState.particles.push(new Particle(
+                            this.x, this.waterSurface + 5,
+                            randomRange(-1.5, 1.5),
+                            randomRange(-3, -0.5),
+                            'rgba(150,220,255,0.8)',
+                            randomRange(2, 5),
+                            randomRange(20, 45),
+                            'circle'
+                        ));
+                    }
+                }
+
+                // 水中持续产生小气泡
+                if (Math.random() < 0.15) {
+                    gameState.particles.push(new Particle(
+                        this.x + randomRange(-8, 8),
+                        this.y,
+                        randomRange(-0.3, 0.3),
+                        randomRange(-1.5, -0.3),
+                        'rgba(180,230,255,0.6)',
+                        randomRange(1.5, 3.5),
+                        randomRange(25, 50),
+                        'circle'
+                    ));
+                }
+            } else {
+                this._wasInWater = false;
+                this.vy += PHYSICS.gravity;
+                this.vx *= PHYSICS.friction;
+                this.vy *= PHYSICS.friction;
+            }
+
+            this.x += this.vx;
+            this.y += this.vy;
+
+            // Trail
+            this.trail.push({ x: this.x, y: this.y, life: 20 });
+            if (this.trail.length > 30) this.trail.shift();
+            this.trail.forEach(t => t.life--);
+            this.trail = this.trail.filter(t => t.life > 0);
+        }
+
+        draw(ctx) {
+            const s = getScale();
+            const o = getOffset();
+
+            // Draw trail
+            for (let i = 0; i < this.trail.length; i++) {
+                const t = this.trail[i];
+                const alpha = t.life / 20 * 0.3;
+                const r = this.radius * s * (t.life / 20) * 0.6;
+                const sp = toScreen(t.x, t.y);
+                ctx.beginPath();
+                ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
+                ctx.fillStyle = `rgba(255, 159, 67, ${alpha})`;
+                ctx.fill();
+            }
+
+            // Ball
+            const sp = toScreen(this.x, this.y);
+            const sr = this.radius * s;
+
+            // Glow (水中变蓝色)
+            const glowColor = this.inWater ? '100, 180, 255' : '255, 159, 67';
+            const glow = ctx.createRadialGradient(sp.x, sp.y, sr * 0.3, sp.x, sp.y, sr * 2.5);
+            glow.addColorStop(0, `rgba(${glowColor}, 0.3)`);
+            glow.addColorStop(1, `rgba(${glowColor}, 0)`);
+            ctx.beginPath();
+            ctx.arc(sp.x, sp.y, sr * 2.5, 0, Math.PI * 2);
+            ctx.fillStyle = glow;
+            ctx.fill();
+
+            // Main ball
+            const grad = ctx.createRadialGradient(sp.x - sr * 0.3, sp.y - sr * 0.3, sr * 0.1, sp.x, sp.y, sr);
+            grad.addColorStop(0, '#fff');
+            grad.addColorStop(0.3, '#ffcc80');
+            grad.addColorStop(1, '#ff8a00');
+            ctx.beginPath();
+            ctx.arc(sp.x, sp.y, sr, 0, Math.PI * 2);
+            ctx.fillStyle = grad;
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+        }
+
+        get speed() {
+            return Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+        }
+    }
+
+    class Barrel {
+        constructor(x, y) {
+            this.x = x; this.y = y;
+            this.width = 36;
+            this.height = 48;
+            this.exploded = false;
+            this.hover = false;
+            this.pulsePhase = Math.random() * Math.PI * 2;
+        }
+
+        containsPoint(wx, wy) {
+            return Math.abs(wx - this.x) < this.width * 0.7 &&
+                   Math.abs(wy - this.y) < this.height * 0.7;
+        }
+
+        explode(isFromChain = false) {
+            if (this.exploded) return;
+            this.exploded = true;
+            if (!isFromChain) gameState.barrelsUsed++;
+
+            // Create explosion particles
+            for (let i = 0; i < 40; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = randomRange(2, 8);
+                const color = ['#ff6b35', '#ff9f43', '#feca57', '#ff4757', '#fff'][Math.floor(Math.random() * 5)];
+                gameState.particles.push(new Particle(
+                    this.x, this.y,
+                    Math.cos(angle) * speed,
+                    Math.sin(angle) * speed - 2,
+                    color,
+                    randomRange(3, 8),
+                    randomRange(30, 60),
+                    'circle'
+                ));
+            }
+
+            // Debris
+            for (let i = 0; i < 12; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = randomRange(3, 7);
+                gameState.particles.push(new Particle(
+                    this.x, this.y,
+                    Math.cos(angle) * speed,
+                    Math.sin(angle) * speed - 3,
+                    ['#8b4513', '#654321', '#a0522d'][Math.floor(Math.random() * 3)],
+                    randomRange(4, 8),
+                    randomRange(40, 80),
+                    'debris'
+                ));
+            }
+
+            // Sparks
+            for (let i = 0; i < 15; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = randomRange(4, 10);
+                gameState.particles.push(new Particle(
+                    this.x, this.y,
+                    Math.cos(angle) * speed,
+                    Math.sin(angle) * speed,
+                    '#feca57',
+                    randomRange(2, 4),
+                    randomRange(20, 40),
+                    'spark'
+                ));
+            }
+
+            // Shockwave
+            gameState.shockwaves.push(new Shockwave(this.x, this.y, PHYSICS.explosionRadius));
+
+            // Apply force to ball
+            const ball = gameState.ball;
+            if (ball) {
+                const d = dist(this, ball);
+                if (d < PHYSICS.explosionRadius && d > 0) {
+                    const force = PHYSICS.explosionForce * (1 - d / PHYSICS.explosionRadius);
+                    const angle = Math.atan2(ball.y - this.y, ball.x - this.x);
+                    ball.vx += Math.cos(angle) * force;
+                    ball.vy += Math.sin(angle) * force;
+                }
+            }
+
+            // Chain reaction: explode nearby barrels
+            const allLevels = getAllLevels();
+            const level = allLevels[gameState.currentLevel] || {};
+            if (level.chainReaction) {
+                const self = this;
+                setTimeout(() => {
+                    gameState.barrels.forEach(b => {
+                        if (!b.exploded && dist(self, b) < 180) {
+                            b.explode(true);
+                        }
+                    });
+                }, 150);
+            }
+
+            gameState.settled = false;
+            gameState.settledTimer = 0;
+
+            updateUI();
+        }
+
+        draw(ctx) {
+            if (this.exploded) return;
+
+            const s = getScale();
+            const sp = toScreen(this.x, this.y);
+            const sw = this.width * s;
+            const sh = this.height * s;
+            this.pulsePhase += 0.05;
+
+            // Danger glow
+            const pulseAlpha = 0.15 + Math.sin(this.pulsePhase) * 0.08;
+            const glowSize = this.hover ? 3 : 2;
+            const glow = ctx.createRadialGradient(sp.x, sp.y, sh * 0.3, sp.x, sp.y, sh * glowSize);
+            glow.addColorStop(0, `rgba(255, 107, 53, ${pulseAlpha + (this.hover ? 0.15 : 0)})`);
+            glow.addColorStop(1, 'rgba(255, 107, 53, 0)');
+            ctx.beginPath();
+            ctx.arc(sp.x, sp.y, sh * glowSize, 0, Math.PI * 2);
+            ctx.fillStyle = glow;
+            ctx.fill();
+
+            // Barrel body
+            const bx = sp.x - sw / 2;
+            const by = sp.y - sh / 2;
+
+            // Main body
+            ctx.fillStyle = this.hover ? '#a0522d' : '#8b4513';
+            ctx.beginPath();
+            ctx.roundRect(bx + sw * 0.1, by, sw * 0.8, sh, 4 * s);
+            ctx.fill();
+
+            // Barrel bands
+            ctx.fillStyle = '#555';
+            ctx.fillRect(bx + sw * 0.05, by + sh * 0.15, sw * 0.9, sh * 0.06);
+            ctx.fillRect(bx + sw * 0.05, by + sh * 0.8, sw * 0.9, sh * 0.06);
+
+            // Highlight
+            ctx.fillStyle = 'rgba(255,255,255,0.1)';
+            ctx.fillRect(bx + sw * 0.15, by + sh * 0.05, sw * 0.25, sh * 0.9);
+
+            // Warning symbol
+            ctx.save();
+            ctx.translate(sp.x, sp.y);
+            ctx.fillStyle = '#feca57';
+            ctx.font = `bold ${14 * s}px Arial`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('⚠', 0, 0);
+            ctx.restore();
+
+            // Hover cursor indicator
+            if (this.hover) {
+                ctx.save();
+                ctx.setLineDash([4 * s, 4 * s]);
+                ctx.strokeStyle = 'rgba(255, 107, 53, 0.6)';
+                ctx.lineWidth = 2 * s;
+                ctx.beginPath();
+                ctx.arc(sp.x, sp.y, sh * 0.8, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+    }
+
+    class Goal {
+        constructor(x, y, w, h) {
+            this.x = x; this.y = y;
+            this.width = w; this.height = h;
+            this.glowPhase = 0;
+        }
+
+        containsBall(ball) {
+            return ball.x > this.x - this.width / 2 &&
+                   ball.x < this.x + this.width / 2 &&
+                   ball.y > this.y - this.height / 2 &&
+                   ball.y < this.y + this.height / 2;
+        }
+
+        draw(ctx) {
+            const s = getScale();
+            const sp = toScreen(this.x, this.y);
+            const sw = this.width * s;
+            const sh = this.height * s;
+            this.glowPhase += 0.03;
+
+            // Glow
+            const alpha = 0.2 + Math.sin(this.glowPhase) * 0.1;
+            const glow = ctx.createRadialGradient(sp.x, sp.y, 0, sp.x, sp.y, Math.max(sw, sh));
+            glow.addColorStop(0, `rgba(46, 213, 115, ${alpha})`);
+            glow.addColorStop(1, 'rgba(46, 213, 115, 0)');
+            ctx.beginPath();
+            ctx.arc(sp.x, sp.y, Math.max(sw, sh), 0, Math.PI * 2);
+            ctx.fillStyle = glow;
+            ctx.fill();
+
+            // Goal frame
+            const gx = sp.x - sw / 2;
+            const gy = sp.y - sh / 2;
+
+            // Net pattern
+            ctx.save();
+            ctx.globalAlpha = 0.15;
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 1;
+            for (let i = 0; i < sw; i += 12 * s) {
+                ctx.beginPath();
+                ctx.moveTo(gx + i, gy);
+                ctx.lineTo(gx + i, gy + sh);
+                ctx.stroke();
+            }
+            for (let j = 0; j < sh; j += 12 * s) {
+                ctx.beginPath();
+                ctx.moveTo(gx, gy + j);
+                ctx.lineTo(gx + sw, gy + j);
+                ctx.stroke();
+            }
+            ctx.restore();
+
+            // Frame
+            ctx.strokeStyle = '#2ed573';
+            ctx.lineWidth = 3 * s;
+            ctx.strokeRect(gx, gy, sw, sh);
+
+            // Corner markers
+            const cm = 8 * s;
+            ctx.fillStyle = '#2ed573';
+            ctx.fillRect(gx - 2, gy - 2, cm, 4 * s);
+            ctx.fillRect(gx - 2, gy - 2, 4 * s, cm);
+            ctx.fillRect(gx + sw - cm + 2, gy - 2, cm, 4 * s);
+            ctx.fillRect(gx + sw - 2, gy - 2, 4 * s, cm);
+            ctx.fillRect(gx - 2, gy + sh - 2, cm, 4 * s);
+            ctx.fillRect(gx - 2, gy + sh - cm + 2, 4 * s, cm);
+            ctx.fillRect(gx + sw - cm + 2, gy + sh - 2, cm, 4 * s);
+            ctx.fillRect(gx + sw - 2, gy + sh - cm + 2, 4 * s, cm);
+
+            // Label
+            ctx.fillStyle = '#2ed573';
+            ctx.font = `bold ${12 * s}px 'Segoe UI', sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.fillText('GOAL', sp.x, gy - 10 * s);
+        }
+    }
+
+    // ============================================================
+    //  Wall Collision
+    // ============================================================
+    function wallCollision(ball) {
+        const s = getScale();
+        gameState.walls.forEach(wall => {
+            if (wall.angle) {
+                // Angled wall (simplified - treat as AABB for now with adjustment)
+                const rad = wall.angle * Math.PI / 180;
+                const cos = Math.cos(rad);
+                const sin = Math.sin(rad);
+
+                // Transform ball position to wall's local space
+                const dx = ball.x - wall.x;
+                const dy = ball.y - wall.y;
+                const localX = dx * cos + dy * sin;
+                const localY = -dx * sin + dy * cos;
+
+                if (localX > -ball.radius && localX < wall.w + ball.radius &&
+                    localY > -ball.radius && localY < wall.h + ball.radius) {
+                    // Simple bounce off the top surface
+                    const normalX = -sin;
+                    const normalY = cos;
+                    const dot = ball.vx * normalX + ball.vy * normalY;
+                    if (dot < 0) {
+                        ball.vx -= 2 * dot * normalX * PHYSICS.wallBounce;
+                        ball.vy -= 2 * dot * normalY * PHYSICS.wallBounce;
+                        ball.x += normalX * 2;
+                        ball.y += normalY * 2;
+                    }
+                }
+            } else {
+                // Axis-aligned wall
+                const left = wall.x;
+                const right = wall.x + wall.w;
+                const top = wall.y;
+                const bottom = wall.y + wall.h;
+
+                const closestX = clamp(ball.x, left, right);
+                const closestY = clamp(ball.y, top, bottom);
+                const dx = ball.x - closestX;
+                const dy = ball.y - closestY;
+                const d = Math.sqrt(dx * dx + dy * dy);
+
+                if (d < ball.radius && d > 0) {
+                    const nx = dx / d;
+                    const ny = dy / d;
+                    const overlap = ball.radius - d;
+                    ball.x += nx * overlap;
+                    ball.y += ny * overlap;
+
+                    const dot = ball.vx * nx + ball.vy * ny;
+                    if (dot < 0) {
+                        ball.vx -= (1 + PHYSICS.restitution) * dot * nx;
+                        ball.vy -= (1 + PHYSICS.restitution) * dot * ny;
+                        ball.vx *= PHYSICS.wallBounce;
+                        ball.vy *= PHYSICS.wallBounce;
+                    }
+                }
+            }
+        });
+
+        // World boundaries
+        if (ball.x < ball.radius) { ball.x = ball.radius; ball.vx *= -PHYSICS.wallBounce; }
+        if (ball.x > DESIGN_W - ball.radius) { ball.x = DESIGN_W - ball.radius; ball.vx *= -PHYSICS.wallBounce; }
+        if (ball.y < ball.radius) { ball.y = ball.radius; ball.vy *= -PHYSICS.wallBounce; }
+
+        // Fall off bottom
+        if (ball.y > DESIGN_H + 100) {
+            gameState.screen = 'fail';
+            showResultModal(false);
+        }
+    }
+
+    // ============================================================
+    //  Level Loading
+    // ============================================================
+    function loadLevel(index) {
+        loadCustomLevels();
+        const allLevels = getAllLevels();
+        const level = allLevels[index];
+        if (!level) return;
+        gameState.currentLevel = index;
+        gameState.barrelsUsed = 0;
+        gameState.totalBarrels = level.barrelPositions ? level.barrelPositions.length : (level.barrels || 0);
+        gameState.ball = new Ball(level.ball.x, level.ball.y);
+        gameState.goal = new Goal(level.goal.x, level.goal.y, level.goal.width, level.goal.height);
+        gameState.barrels = (level.barrelPositions || []).map(p => new Barrel(p.x, p.y));
+        gameState.walls = (level.walls || []).map(w => ({...w}));
+        gameState.waterZones = (level.waterZones || []).map(wz => ({...wz}));
+        gameState.particles = [];
+        gameState.explosions = [];
+        gameState.shockwaves = [];
+        gameState.settled = false;
+        gameState.settledTimer = 0;
+        gameState.screen = 'playing';
+        cachedFuseLevel = -1; // 强制重建引线缓存
+        updateUI();
+    }
+
+    // ============================================================
+    //  Star Calculation
+    // ============================================================
+    function calculateStars() {
+        const remaining = gameState.totalBarrels - gameState.barrelsUsed;
+        const total = gameState.totalBarrels;
+        const ratio = remaining / total;
+        if (ratio >= 0.5) return 3;
+        if (remaining >= 1) return 2;
+        return 1;
+    }
+
+    // ============================================================
+    //  UI Rendering (HTML overlay)
+    // ============================================================
+    function updateUI() {
+        if (gameState.screen !== 'playing') return;
+        const allLevels = getAllLevels();
+        const level = allLevels[gameState.currentLevel];
+        if (!level) return;
+        const activeBarrels = gameState.barrels.filter(b => !b.exploded).length;
+        const isCustom = gameState.currentLevel >= LEVELS.length;
+        const label = isCustom
+            ? `自定义 — ${level.name}`
+            : `第 <span>${gameState.currentLevel + 1}</span> 关 — ${level.name}`;
+
+        uiOverlay.innerHTML = `
+            <div class="top-bar">
+                <div class="level-info">${label}</div>
+                <div class="barrel-count">
+                    <span class="icon">🛢️</span>
+                    剩余油桶: ${activeBarrels}
+                </div>
+                <div class="btn-group">
+                    <button class="btn" onclick="resetLevel()">🔄 重试</button>
+                    <button class="btn" onclick="showLevelSelect()">📋 选关</button>
+                </div>
+            </div>
+        `;
+    }
+
+    function showResultModal(win) {
+        const stars = win ? calculateStars() : 0;
+        const allLevels = getAllLevels();
+        const level = allLevels[gameState.currentLevel];
+
+        if (win) {
+            if (!gameState.levelProgress[gameState.currentLevel] ||
+                gameState.levelProgress[gameState.currentLevel] < stars) {
+                gameState.levelProgress[gameState.currentLevel] = stars;
+            }
+            saveLevelProgress();
+        }
+
+        const starsHtml = win ? 
+            Array.from({length: 3}, (_, i) => i < stars ? '⭐' : '<span class="star-empty">⭐</span>').join('') :
+            '💥';
+
+        const hasNext = gameState.currentLevel < allLevels.length - 1;
+
+        uiOverlay.innerHTML = `
+            <div class="modal-overlay show">
+                <div class="modal">
+                    <h2>${win ? '🎉 过关！' : '💥 失败！'}</h2>
+                    <div class="subtitle">${level.name}</div>
+                    <div class="stars">${starsHtml}</div>
+                    <div style="margin-top: 20px;">
+                        <button class="modal-btn secondary" onclick="resetLevel()">🔄 重试</button>
+                        ${win && hasNext ? `<button class="modal-btn" onclick="nextLevel()">▶ 下一关</button>` : ''}
+                        <button class="modal-btn secondary" onclick="showLevelSelect()">📋 选关</button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
+    function showStartScreen() {
+        gameState.screen = 'start';
+        uiOverlay.innerHTML = `
+            <div class="start-screen">
+                <h1>💥 油桶爆破</h1>
+                <div class="game-subtitle">Barrel Blast — 用爆炸的力量推球入门！</div>
+                <div style="display:flex;gap:15px;margin-bottom:20px;">
+                    <button class="start-btn" onclick="startGame()">🎮 开始游戏</button>
+                    <button class="start-btn" style="background:linear-gradient(135deg,#3498db,#74b9ff);box-shadow:0 4px 20px rgba(52,152,219,0.4);" onclick="window.location.href='editor.html'">🔧 关卡编辑器</button>
+                </div>
+                <div class="hint-text">点击油桶引爆 → 爆炸产生推力 → 将小球推进球门</div>
+            </div>
+        `;
+    }
+
+    function showLevelSelect() {
+        gameState.screen = 'select';
+        loadCustomLevels();
+        const allLevels = getAllLevels();
+        let tiles = '';
+        allLevels.forEach((level, i) => {
+            const isBuiltin = i < LEVELS.length;
+            const unlocked = isBuiltin ? (i === 0 || gameState.levelProgress[i - 1] > 0) : true;
+            const stars = gameState.levelProgress[i] || 0;
+            const starsStr = '⭐'.repeat(stars) + '<span class="star-empty">' + '⭐'.repeat(3 - stars) + '</span>';
+            const badge = !isBuiltin ? '<div style="font-size:10px;color:#3498db;margin-top:2px;">自定义</div>' : '';
+            tiles += `
+                <div class="level-tile ${unlocked ? '' : 'locked'}" 
+                     onclick="${unlocked ? `loadLevel(${i})` : ''}">
+                    <div class="num">${isBuiltin ? (i + 1) : '★'}</div>
+                    <div class="mini-stars">${unlocked ? starsStr : '🔒'}</div>
+                    <div style="font-size:12px;color:#888;margin-top:4px;">${level.name}</div>
+                    ${badge}
+                </div>
+            `;
+        });
+
+        uiOverlay.innerHTML = `
+            <div class="modal-overlay show">
+                <div class="modal" style="min-width:500px;">
+                    <h2>选择关卡</h2>
+                    <div class="level-grid">${tiles}</div>
+                    <div style="margin-top:10px;display:flex;gap:8px;justify-content:center;">
+                        <button class="modal-btn secondary" onclick="backToGame()">返回</button>
+                        <button class="modal-btn" style="background:linear-gradient(135deg,#3498db,#74b9ff);box-shadow:0 4px 15px rgba(52,152,219,0.4);" onclick="window.location.href='editor.html'">🔧 编辑器</button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
+    // ============================================================
+    //  Game Controls
+    // ============================================================
+    window.startGame = function() {
+        loadLevelProgress();
+        loadLevel(0);
+    };
+
+    window.resetLevel = function() {
+        loadLevel(gameState.currentLevel);
+    };
+
+    window.nextLevel = function() {
+        const allLevels = getAllLevels();
+        if (gameState.currentLevel < allLevels.length - 1) {
+            loadLevel(gameState.currentLevel + 1);
+        }
+    };
+
+    window.showLevelSelect = showLevelSelect;
+
+    window.backToGame = function() {
+        if (gameState.ball) {
+            gameState.screen = 'playing';
+            updateUI();
+        } else {
+            showStartScreen();
+        }
+    };
+
+    window.loadLevel = loadLevel;
+
+    // ============================================================
+    //  Save/Load Progress
+    // ============================================================
+    function saveLevelProgress() {
+        try {
+            localStorage.setItem('barrelBlast_progress', JSON.stringify(gameState.levelProgress));
+        } catch(e) {}
+    }
+
+    function loadLevelProgress() {
+        try {
+            const saved = localStorage.getItem('barrelBlast_progress');
+            if (saved) gameState.levelProgress = JSON.parse(saved);
+        } catch(e) {}
+    }
+
+    // ============================================================
+    //  Input Handling
+    // ============================================================
+    canvas.addEventListener('click', (e) => {
+        if (gameState.screen !== 'playing') return;
+
+        const rect = canvas.getBoundingClientRect();
+        const world = toWorld(e.clientX - rect.left, e.clientY - rect.top);
+
+        gameState.barrels.forEach(barrel => {
+            if (!barrel.exploded && barrel.containsPoint(world.x, world.y)) {
+                barrel.explode();
+            }
+        });
+    });
+
+    canvas.addEventListener('mousemove', (e) => {
+        if (gameState.screen !== 'playing') return;
+
+        const rect = canvas.getBoundingClientRect();
+        const world = toWorld(e.clientX - rect.left, e.clientY - rect.top);
+
+        let hovering = false;
+        gameState.barrels.forEach(barrel => {
+            barrel.hover = !barrel.exploded && barrel.containsPoint(world.x, world.y);
+            if (barrel.hover) hovering = true;
+        });
+
+        canvas.style.cursor = hovering ? 'pointer' : 'default';
+    });
+
+    // ============================================================
+    //  Background Rendering
+    // ============================================================
+    function drawBackground() {
+        // Gradient background
+        const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+        grad.addColorStop(0, '#0a0a2e');
+        grad.addColorStop(0.5, '#0d1137');
+        grad.addColorStop(1, '#1a1a3e');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Grid pattern
+        const s = getScale();
+        const o = getOffset();
+        ctx.save();
+        ctx.globalAlpha = 0.04;
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 1;
+        for (let x = 0; x < DESIGN_W; x += 40) {
+            const sp = toScreen(x, 0);
+            const ep = toScreen(x, DESIGN_H);
+            ctx.beginPath();
+            ctx.moveTo(sp.x, sp.y);
+            ctx.lineTo(ep.x, ep.y);
+            ctx.stroke();
+        }
+        for (let y = 0; y < DESIGN_H; y += 40) {
+            const sp = toScreen(0, y);
+            const ep = toScreen(DESIGN_W, y);
+            ctx.beginPath();
+            ctx.moveTo(sp.x, sp.y);
+            ctx.lineTo(ep.x, ep.y);
+            ctx.stroke();
+        }
+        ctx.restore();
+    }
+
+    // ============================================================
+    //  Fuse Line System (引线系统 - 连接可连锁爆炸的油桶)
+    // ============================================================
+    let fuseTime = 0; // 全局引线动画时间
+    let cachedFuseConnections = []; // 缓存引线连接（避免每帧重建）
+    let cachedFuseLevel = -1; // 记录缓存对应的关卡
+
+    function buildFuseConnections() {
+        // 计算当前关卡中哪些桶之间可以连锁（距离 < 180）
+        const allLevels = getAllLevels();
+        const level = allLevels[gameState.currentLevel];
+        if (!level || !level.chainReaction) {
+            cachedFuseConnections = [];
+            return;
+        }
+
+        const connections = [];
+        const barrels = gameState.barrels;
+        for (let i = 0; i < barrels.length; i++) {
+            for (let j = i + 1; j < barrels.length; j++) {
+                const d = dist(barrels[i], barrels[j]);
+                if (d < 180) {
+                    connections.push({ a: barrels[i], b: barrels[j], dist: d, _burnStart: null });
+                }
+            }
+        }
+        cachedFuseConnections = connections;
+        cachedFuseLevel = gameState.currentLevel;
+    }
+
+    function getFuseConnections() {
+        // 如果关卡变了就重建
+        if (cachedFuseLevel !== gameState.currentLevel) {
+            buildFuseConnections();
+        }
+        return cachedFuseConnections;
+    }
+
+    function drawFuseLines() {
+        const allLevels = getAllLevels();
+        const level = allLevels[gameState.currentLevel];
+        if (!level || !level.chainReaction) return;
+
+        fuseTime += 0.04;
+        const s = getScale();
+        const connections = getFuseConnections();
+
+        connections.forEach(conn => {
+            const { a, b } = conn;
+            const bothExploded = a.exploded && b.exploded;
+            const oneExploded = a.exploded || b.exploded;
+
+            // 如果两个桶都爆了，引线消失
+            if (bothExploded) return;
+
+            const spA = toScreen(a.x, a.y);
+            const spB = toScreen(b.x, b.y);
+
+            // 引线路径：用贝塞尔曲线做出弯曲的绳索感
+            const midX = (spA.x + spB.x) / 2;
+            const midY = (spA.y + spB.y) / 2 + 15 * s; // 向下垂一点
+            const fuseLen = Math.sqrt((spB.x - spA.x) ** 2 + (spB.y - spA.y) ** 2);
+
+            ctx.save();
+
+            if (oneExploded) {
+                // === 引线燃烧中 === 
+                // 从爆炸的桶向未爆的桶传火
+                const explodedPt = a.exploded ? spA : spB;
+                const alivePt = a.exploded ? spB : spA;
+
+                // 燃烧进度（随时间推移）
+                // 用一个固定的燃烧速度，不依赖fuseTime
+                if (!conn._burnStart) conn._burnStart = fuseTime;
+                const burnProgress = Math.min(1, (fuseTime - conn._burnStart) * 0.6);
+
+                // 已燃烧部分（火红色，逐渐消失）
+                const burnX = explodedPt.x + (alivePt.x - explodedPt.x) * burnProgress;
+                const burnY = explodedPt.y + (alivePt.y - explodedPt.y) * burnProgress;
+                const burnMidX = (explodedPt.x + burnX) / 2;
+                const burnMidY = (explodedPt.y + burnY) / 2 + 15 * s * (1 - burnProgress);
+
+                // 已燃尽的灰烬线
+                ctx.globalAlpha = 0.3 * (1 - burnProgress);
+                ctx.beginPath();
+                ctx.moveTo(explodedPt.x, explodedPt.y);
+                ctx.quadraticCurveTo(burnMidX, burnMidY, burnX, burnY);
+                ctx.strokeStyle = '#555';
+                ctx.lineWidth = 2 * s;
+                ctx.stroke();
+
+                // 未燃烧部分
+                const remainMidX = (burnX + alivePt.x) / 2;
+                const remainMidY = (burnY + alivePt.y) / 2 + 15 * s * (1 - burnProgress) * 0.5;
+
+                ctx.globalAlpha = 0.8;
+                ctx.beginPath();
+                ctx.moveTo(burnX, burnY);
+                ctx.quadraticCurveTo(remainMidX, remainMidY, alivePt.x, alivePt.y);
+                ctx.strokeStyle = '#e74c3c';
+                ctx.lineWidth = 2.5 * s;
+                ctx.setLineDash([6 * s, 4 * s]);
+                ctx.stroke();
+                ctx.setLineDash([]);
+
+                // 火花点（在燃烧前沿）
+                const sparkSize = (3 + Math.sin(fuseTime * 8) * 2) * s;
+                ctx.globalAlpha = 1;
+                const sparkGlow = ctx.createRadialGradient(burnX, burnY, 0, burnX, burnY, sparkSize * 4);
+                sparkGlow.addColorStop(0, 'rgba(255,80,50,0.8)');
+                sparkGlow.addColorStop(0.5, 'rgba(231,76,60,0.3)');
+                sparkGlow.addColorStop(1, 'rgba(231,76,60,0)');
+                ctx.beginPath();
+                ctx.arc(burnX, burnY, sparkSize * 4, 0, Math.PI * 2);
+                ctx.fillStyle = sparkGlow;
+                ctx.fill();
+
+                // 火花中心亮点
+                ctx.beginPath();
+                ctx.arc(burnX, burnY, sparkSize, 0, Math.PI * 2);
+                ctx.fillStyle = '#fff';
+                ctx.fill();
+
+            } else {
+                // === 静态引线（两个桶都还没爆） ===
+                // 红色虚线，无流动动画
+                ctx.globalAlpha = 0.7;
+                ctx.beginPath();
+                ctx.moveTo(spA.x, spA.y);
+                ctx.quadraticCurveTo(midX, midY, spB.x, spB.y);
+                ctx.strokeStyle = '#e74c3c';
+                ctx.lineWidth = 2 * s;
+                ctx.setLineDash([6 * s, 5 * s]);
+                ctx.stroke();
+                ctx.setLineDash([]);
+
+                // 引线两端的连接点（小圆点）
+                ctx.globalAlpha = 0.8;
+                [spA, spB].forEach(sp => {
+                    ctx.beginPath();
+                    ctx.arc(sp.x, sp.y, 3 * s, 0, Math.PI * 2);
+                    ctx.fillStyle = '#c0392b';
+                    ctx.fill();
+                });
+            }
+
+            ctx.restore();
+        });
+    }
+
+    function drawWalls() {
+        const s = getScale();
+        const o = getOffset();
+
+        gameState.walls.forEach(wall => {
+            ctx.save();
+            if (wall.angle) {
+                const sp = toScreen(wall.x, wall.y);
+                ctx.translate(sp.x, sp.y);
+                ctx.rotate(wall.angle * Math.PI / 180);
+                const grad = ctx.createLinearGradient(0, 0, 0, wall.h * s);
+                grad.addColorStop(0, '#3d3d5c');
+                grad.addColorStop(1, '#2a2a44');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, wall.w * s, wall.h * s);
+                ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+                ctx.lineWidth = 1;
+                ctx.strokeRect(0, 0, wall.w * s, wall.h * s);
+            } else {
+                const sp = toScreen(wall.x, wall.y);
+                const grad = ctx.createLinearGradient(sp.x, sp.y, sp.x, sp.y + wall.h * s);
+                grad.addColorStop(0, '#3d3d5c');
+                grad.addColorStop(1, '#2a2a44');
+                ctx.fillStyle = grad;
+                ctx.fillRect(sp.x, sp.y, wall.w * s, wall.h * s);
+
+                // Top edge highlight
+                ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.moveTo(sp.x, sp.y);
+                ctx.lineTo(sp.x + wall.w * s, sp.y);
+                ctx.stroke();
+            }
+            ctx.restore();
+        });
+    }
+
+    // ============================================================
+    //  Water Zone Rendering (水域渲染系统)
+    // ============================================================
+    let waterTime = 0;
+
+    function drawWaterZones() {
+        if (!gameState.waterZones || gameState.waterZones.length === 0) return;
+
+        waterTime += 0.03;
+        const s = getScale();
+
+        gameState.waterZones.forEach(wz => {
+            const topLeft = toScreen(wz.x, wz.y);
+            const botRight = toScreen(wz.x + wz.w, wz.y + wz.h);
+            const sw = botRight.x - topLeft.x;
+            const sh = botRight.y - topLeft.y;
+
+            ctx.save();
+
+            // --- 水体主体（半透明蓝色渐变）---
+            const waterGrad = ctx.createLinearGradient(topLeft.x, topLeft.y, topLeft.x, topLeft.y + sh);
+            waterGrad.addColorStop(0, 'rgba(30, 130, 200, 0.25)');
+            waterGrad.addColorStop(0.3, 'rgba(20, 100, 180, 0.35)');
+            waterGrad.addColorStop(1, 'rgba(10, 60, 120, 0.5)');
+            ctx.fillStyle = waterGrad;
+            ctx.fillRect(topLeft.x, topLeft.y, sw, sh);
+
+            // --- 水面波纹（顶部正弦波）---
+            ctx.beginPath();
+            ctx.moveTo(topLeft.x, topLeft.y);
+            const waveSegments = Math.ceil(sw / (3 * s));
+            for (let i = 0; i <= waveSegments; i++) {
+                const wx = topLeft.x + (i / waveSegments) * sw;
+                const waveY = topLeft.y + Math.sin(waterTime * 2 + i * 0.4) * 3 * s
+                            + Math.sin(waterTime * 3.3 + i * 0.7) * 1.5 * s;
+                if (i === 0) ctx.moveTo(wx, waveY);
+                else ctx.lineTo(wx, waveY);
+            }
+            // 封闭路径填充水面高光
+            ctx.lineTo(topLeft.x + sw, topLeft.y + 8 * s);
+            ctx.lineTo(topLeft.x, topLeft.y + 8 * s);
+            ctx.closePath();
+            const surfaceGrad = ctx.createLinearGradient(topLeft.x, topLeft.y - 4 * s, topLeft.x, topLeft.y + 8 * s);
+            surfaceGrad.addColorStop(0, 'rgba(120, 210, 255, 0.5)');
+            surfaceGrad.addColorStop(1, 'rgba(40, 140, 220, 0.1)');
+            ctx.fillStyle = surfaceGrad;
+            ctx.fill();
+
+            // --- 水面线（高光描边）---
+            ctx.beginPath();
+            for (let i = 0; i <= waveSegments; i++) {
+                const wx = topLeft.x + (i / waveSegments) * sw;
+                const waveY = topLeft.y + Math.sin(waterTime * 2 + i * 0.4) * 3 * s
+                            + Math.sin(waterTime * 3.3 + i * 0.7) * 1.5 * s;
+                if (i === 0) ctx.moveTo(wx, waveY);
+                else ctx.lineTo(wx, waveY);
+            }
+            ctx.strokeStyle = 'rgba(150, 220, 255, 0.6)';
+            ctx.lineWidth = 2 * s;
+            ctx.stroke();
+
+            // --- 水中光柱（装饰）---
+            ctx.globalAlpha = 0.04;
+            for (let i = 0; i < 3; i++) {
+                const lx = topLeft.x + sw * (0.2 + i * 0.3) + Math.sin(waterTime + i) * 10 * s;
+                const grad = ctx.createLinearGradient(lx, topLeft.y, lx + 20 * s, topLeft.y + sh);
+                grad.addColorStop(0, 'rgba(180, 230, 255, 1)');
+                grad.addColorStop(1, 'rgba(180, 230, 255, 0)');
+                ctx.fillStyle = grad;
+                ctx.fillRect(lx, topLeft.y, 20 * s, sh);
+            }
+
+            ctx.restore();
+        });
+    }
+
+    // ============================================================
+    // ============================================================
+    function gameLoop() {
+        requestAnimationFrame(gameLoop);
+
+        // Clear
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Always draw background
+        drawBackground();
+
+        if (gameState.screen !== 'playing') return;
+
+        const ball = gameState.ball;
+
+        // --- Physics Update ---
+        ball.update();
+        wallCollision(ball);
+
+        // Check win condition
+        if (gameState.goal.containsBall(ball)) {
+            if (ball.speed < 10) {
+                gameState.screen = 'win';
+                // Victory particles
+                for (let i = 0; i < 60; i++) {
+                    const angle = Math.random() * Math.PI * 2;
+                    const speed = randomRange(2, 6);
+                    gameState.particles.push(new Particle(
+                        ball.x, ball.y,
+                        Math.cos(angle) * speed,
+                        Math.sin(angle) * speed - 2,
+                        ['#2ed573', '#7bed9f', '#feca57', '#fff'][Math.floor(Math.random() * 4)],
+                        randomRange(3, 8),
+                        randomRange(40, 80),
+                        Math.random() > 0.5 ? 'circle' : 'spark'
+                    ));
+                }
+                setTimeout(() => showResultModal(true), 500);
+            }
+        }
+
+        // Check if ball settled and all explosions done
+        if (ball.speed < PHYSICS.minVelocity && gameState.screen === 'playing') {
+            gameState.settledTimer++;
+            if (gameState.settledTimer > 180) { // ~3 seconds of being still
+                const allExploded = gameState.barrels.every(b => b.exploded);
+                if (allExploded && !gameState.goal.containsBall(ball)) {
+                    gameState.screen = 'fail';
+                    showResultModal(false);
+                }
+            }
+        } else {
+            gameState.settledTimer = 0;
+        }
+
+        // Update particles
+        gameState.particles.forEach(p => p.update());
+        gameState.particles = gameState.particles.filter(p => p.alive);
+
+        // Update shockwaves
+        gameState.shockwaves.forEach(sw => sw.update());
+        gameState.shockwaves = gameState.shockwaves.filter(sw => sw.alive);
+
+        // --- Render ---
+        drawWalls();
+        drawWaterZones();
+        drawFuseLines();
+        gameState.goal.draw(ctx);
+        gameState.barrels.forEach(b => b.draw(ctx));
+        gameState.shockwaves.forEach(sw => sw.draw(ctx));
+        gameState.particles.forEach(p => p.draw(ctx));
+        ball.draw(ctx);
+
+        // Draw explosion radius hint for hovered barrel
+        gameState.barrels.forEach(barrel => {
+            if (barrel.hover && !barrel.exploded) {
+                const s = getScale();
+                const sp = toScreen(barrel.x, barrel.y);
+                ctx.save();
+                ctx.globalAlpha = 0.06;
+                ctx.beginPath();
+                ctx.arc(sp.x, sp.y, PHYSICS.explosionRadius * s, 0, Math.PI * 2);
+                ctx.fillStyle = '#ff6b35';
+                ctx.fill();
+                ctx.restore();
+            }
+        });
+    }
+
+    // ============================================================
+    //  Auto-Test System (验证每关可通关性)
+    //  在控制台输入 runAllTests() 即可自动测试所有关卡
+    // ============================================================
+    window.runAllTests = function() {
+        console.log('🧪 开始自动测试所有关卡...\n');
+        let currentTestLevel = 0;
+
+        function testLevel(levelIndex) {
+            return new Promise((resolve) => {
+                // 定义每关的引爆策略 [桶索引, 延迟ms] (全部经过物理模拟验证)
+                const strategies = [
+                    // 第1关：点左桶推球向右 + 中桶辅助
+                    [[0, 0], [1, 500]],
+                    // 第2关：左桶推中间 → 中桶推上台阶
+                    [[0, 0], [1, 660]],
+                    // 第3关：底部桶炸球飞过墙
+                    [[0, 0]],
+                    // 第4关：先推到缺口，再用下层桶辅助
+                    [[1, 0], [0, 170], [2, 1300]],
+                    // 第5关：两桶同时引爆改变角度
+                    [[0, 0], [1, 0]],
+                    // 第6关：空中走廊 - 炸上高台
+                    [[0, 0], [1, 400], [2, 800]],
+                    // 第7关：迷宫脱困 - 手动逐个炸
+                    [[0, 0], [2, 800], [4, 1500]],
+                    // 第8关：连锁入门 - 点第一个桶触发连锁
+                    [[0, 0]],
+                    // 第9关：连锁高台 - 连锁推球飞上高台，再手动点最后桶
+                    [[0, 0], [4, 1500]],
+                    // 第10关：终极炼狱 - 连锁穿墙
+                    [[0, 0], [5, 1500]],
+                    // 第11关：浮力初体验 - 炸进水里再炸上高台
+                    [[0, 0], [1, 400], [2, 2500], [3, 3200]],
+                    // 第12关：水火交融 - 连锁水中爆炸
+                    [[0, 0], [4, 2500]],
+                    // 第13关：深海迷宫 - 双水池连锁
+                    [[0, 0], [3, 2000], [5, 4000]],
+                ];
+
+                loadLevel(levelIndex);
+                const strategy = strategies[levelIndex];
+                let explodeCount = 0;
+
+                strategy.forEach(([barrelIdx, delay]) => {
+                    setTimeout(() => {
+                        if (gameState.barrels[barrelIdx] && !gameState.barrels[barrelIdx].exploded) {
+                            gameState.barrels[barrelIdx].explode();
+                        }
+                        explodeCount++;
+                    }, delay);
+                });
+
+                // 等待最多8秒检查结果
+                let checkCount = 0;
+                const checker = setInterval(() => {
+                    checkCount++;
+                    if (gameState.screen === 'win') {
+                        clearInterval(checker);
+                        console.log(`✅ 第${levelIndex + 1}关 [${LEVELS[levelIndex].name}] - 通关！`);
+                        resolve(true);
+                    } else if (gameState.screen === 'fail' || checkCount > 160) {
+                        clearInterval(checker);
+                        const ball = gameState.ball;
+                        console.log(`❌ 第${levelIndex + 1}关 [${LEVELS[levelIndex].name}] - 失败 | 球位置(${Math.round(ball.x)},${Math.round(ball.y)}) 速度:${ball.speed.toFixed(2)} | 目标(${LEVELS[levelIndex].goal.x},${LEVELS[levelIndex].goal.y})`);
+                        resolve(false);
+                    }
+                }, 50);
+            });
+        }
+
+        async function runTests() {
+            let passed = 0;
+            let failed = 0;
+            for (let i = 0; i < LEVELS.length; i++) {
+                const result = await testLevel(i);
+                if (result) passed++;
+                else failed++;
+            }
+            console.log(`\n🏁 测试完成: ${passed}/${LEVELS.length} 通过, ${failed} 失败`);
+            showStartScreen();
+        }
+
+        runTests();
+    };
+
+    // ============================================================
+    //  Custom levels from localStorage
+    // ============================================================
+    let customLevels = [];
+    function loadCustomLevels() {
+        try {
+            const saved = localStorage.getItem('barrelBlast_customLevels');
+            if (saved) customLevels = JSON.parse(saved);
+        } catch(e) { customLevels = []; }
+    }
+    function getAllLevels() { return [...LEVELS, ...customLevels]; }
+
+    // ============================================================
+    //  Initialize
+    // ============================================================
+    loadLevelProgress();
+    loadCustomLevels();
+
+    // Check if launched from editor for test play
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('test') === '1') {
+        try {
+            const testLevel = JSON.parse(localStorage.getItem('barrelBlast_testLevel'));
+            if (testLevel) {
+                // Temporarily add as first custom level
+                LEVELS.push(testLevel);
+                loadLevel(LEVELS.length - 1);
+                LEVELS.pop(); // remove after loading
+            } else {
+                showStartScreen();
+            }
+        } catch(e) {
+            showStartScreen();
+        }
+    } else {
+        showStartScreen();
+    }
+    gameLoop();
+
+    </script>
+</body>
+</html>

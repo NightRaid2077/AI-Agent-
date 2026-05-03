@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>潜行逃脱 v3 — 黑暗中的博弈</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#000;color:#eee;font-family:'Segoe UI','Microsoft YaHei',sans-serif;display:flex;flex-direction:column;align-items:center;min-height:100vh;overflow:hidden}
+#header{padding:8px 20px;text-align:center;width:100%;background:rgba(20,20,40,.9)}
+#header h1{font-size:17px;color:#c0c0e0}
+#header p{font-size:12px;color:#666;margin-top:2px}
+#gc-wrap{position:relative;margin-top:6px}
+canvas{display:block;border-radius:4px}
+
+#msg{position:absolute;top:42%;left:50%;transform:translate(-50%,-50%);text-align:center;pointer-events:none;display:none;z-index:20}
+#mt{font-size:28px;font-weight:700;text-shadow:0 0 40px rgba(0,0,0,.95)}
+#ms{font-size:13px;color:#aaa;margin-top:6px}
+#rb{position:absolute;top:56%;left:50%;transform:translate(-50%,-50%);padding:8px 28px;font-size:14px;background:#4a90d9;color:#fff;border:none;border-radius:6px;cursor:pointer;display:none;z-index:20}
+#rb:hover{background:#5aa0e9}
+#bot{margin-top:6px;font-size:11px;color:#555;text-align:center;padding:0 10px 8px;line-height:1.6}
+</style>
+</head>
+<body>
+<div id="header">
+<h1>🌑 潜行逃脱 v3 — 黑暗中的博弈</h1>
+<p>视野有限，脚印会消失 —— 观察、记忆、预判</p>
+</div>
+<div id="gc-wrap">
+<canvas id="gc"></canvas>
+<div id="msg"><div id="mt"></div><div id="ms"></div></div>
+<button id="rb">重新开始</button>
+</div>
+<div id="bot">
+WASD / 方向键移动 &nbsp;|&nbsp; Shift 潜行（慢 + 被发现距离缩短）<br>
+<span style="color:#777">💡 视野外的敌人完全不可见，但地上会留下淡淡的脚印痕迹</span>
+</div>
+<script>
+const T=34,CO=26,RO=18,W=CO*T,H=RO*T;
+const cv=document.getElementById('gc'),c=cv.getContext('2d');
+cv.width=W;cv.height=H;
+// Off-screen canvases for FOW
+const fogCv=document.createElement('canvas');
+fogCv.width=W;fogCv.height=H;
+const fogCtx=fogCv.getContext('2d');
+
+const MAP=[
+[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+[1,0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0,1],
+[1,0,1,1,0,1,0,1,1,1,1,0,0,1,0,1,1,1,0,1,0,1,0,1,0,1],
+[1,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,0,0,0,1,0,1],
+[1,1,0,1,0,1,1,1,0,1,1,1,0,1,1,1,0,1,0,1,1,1,0,1,0,1],
+[1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,1],
+[1,0,1,1,1,1,0,1,0,1,0,1,1,1,0,1,0,1,1,1,1,0,1,1,1,1],
+[1,0,0,0,0,1,0,1,0,0,0,0,0,1,0,0,0,0,0,0,1,0,0,0,0,1],
+[1,0,1,1,0,1,0,1,1,1,1,0,1,1,0,1,1,1,1,0,1,0,1,1,0,1],
+[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+[1,1,1,0,1,1,1,0,1,0,1,1,0,1,1,0,1,0,1,1,1,0,1,1,1,1],
+[1,0,0,0,0,0,1,0,1,0,0,0,0,0,1,0,1,0,0,0,0,0,0,0,0,1],
+[1,0,1,1,1,0,0,0,1,1,1,0,1,0,1,0,1,1,1,0,1,1,1,1,0,1],
+[1,0,0,0,1,0,1,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1],
+[1,1,1,0,1,0,1,1,1,0,1,0,1,1,1,0,1,1,1,0,1,1,0,1,0,1],
+[1,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0,0,0,0,1],
+[1,0,1,1,0,1,1,0,1,0,1,0,1,1,1,1,0,0,1,0,1,0,1,0,0,1],
+[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,2,1]
+];
+
+function isWall(col,row){if(col<0||col>=CO||row<0||row>=RO)return true;return MAP[row][col]===1}
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+
+// Bresenham LOS
+function hasLOS(x1,y1,x2,y2){
+  let c1=Math.floor(x1/T),r1=Math.floor(y1/T);
+  const c2=Math.floor(x2/T),r2=Math.floor(y2/T);
+  const dc=Math.abs(c2-c1),dr=Math.abs(r2-r1);
+  const sc=c1<c2?1:-1,sr=r1<r2?1:-1;
+  let err=dc-dr;
+  while(true){
+    if(isWall(c1,r1))return false;
+    if(c1===c2&&r1===r2)break;
+    const e2=2*err;
+    if(e2>-dr){err-=dr;c1+=sc}
+    if(e2<dc){err+=dc;r1+=sr}
+  }
+  return true;
+}
+
+// A* pathfinding
+function aStar(sx,sy,ex,ey){
+  const K=(x,y)=>(x<<8)|y;
+  const open=[{x:sx,y:sy,g:0,f:0,p:null}];
+  const cl=new Set();
+  while(open.length){
+    open.sort((a,b)=>a.f-b.f);
+    const u=open.shift();
+    if(u.x===ex&&u.y===ey){const p=[];let n=u;while(n){p.unshift({x:n.x,y:n.y});n=n.p}return p}
+    cl.add(K(u.x,u.y));
+    for(const[dx,dy]of[[0,-1],[0,1],[-1,0],[1,0]]){
+      const nx=u.x+dx,ny=u.y+dy;
+      if(isWall(nx,ny)||cl.has(K(nx,ny)))continue;
+      const g=u.g+1,h=Math.abs(nx-ex)+Math.abs(ny-ey);
+      const ex2=open.find(n=>n.x===nx&&n.y===ny);
+      if(ex2){if(g<ex2.g){ex2.g=g;ex2.f=g+h;ex2.p=u}}
+      else open.push({x:nx,y:ny,g,f:g+h,p:u})
+    }
+  }
+  return null
+}
+
+// ============================================================
+//  True FOW: compute visibility per tile via raycasting
+// ============================================================
+let visMap=[];  // RO x CO boolean: currently visible
+let seenMap=[]; // RO x CO boolean: ever seen (shows walls in dim)
+
+function resetVisMaps(){
+  visMap=Array.from({length:RO},()=>Array(CO).fill(false));
+  seenMap=Array.from({length:RO},()=>Array(CO).fill(false));
+}
+
+function computeVisibility(px,py,radius){
+  // Reset current visibility
+  for(let r=0;r<RO;r++) for(let cc=0;cc<CO;cc++) visMap[r][cc]=false;
+  const pcx=px, pcy=py;
+  // Cast rays in 360 degrees
+  const rays=360;
+  for(let i=0;i<rays;i++){
+    const ang=(i/rays)*Math.PI*2;
+    const dx=Math.cos(ang), dy=Math.sin(ang);
+    let x=pcx, y=pcy;
+    for(let step=0;step<radius;step+=T*0.4){
+      x+=dx*T*0.4; y+=dy*T*0.4;
+      const cc=Math.floor(x/T), rr=Math.floor(y/T);
+      if(cc<0||cc>=CO||rr<0||rr>=RO)break;
+      visMap[rr][cc]=true;
+      seenMap[rr][cc]=true;
+      if(MAP[rr][cc]===1)break; // stop at wall
+    }
+  }
+  // Always see own tile
+  const pc=Math.floor(px/T),pr=Math.floor(py/T);
+  if(pc>=0&&pc<CO&&pr>=0&&pr<RO){visMap[pr][pc]=true;seenMap[pr][pc]=true}
+}
+
+function isTileVisible(col,row){
+  if(col<0||col>=CO||row<0||row>=RO)return false;
+  return visMap[row][col];
+}
+
+// ============================================================
+//  Footprints system
+// ============================================================
+let footprints=[]; // {x, y, age, maxAge}
+
+function addFootprint(x,y){
+  // Don't add too densely
+  const last=footprints[footprints.length-1];
+  if(last && Math.hypot(last.x-x,last.y-y)<T*0.5) return;
+  footprints.push({x,y,age:0,maxAge:8+Math.random()*4});
+}
+
+function updateFootprints(dt){
+  for(const f of footprints) f.age+=dt;
+  footprints=footprints.filter(f=>f.age<f.maxAge);
+}
+
+// ============================================================
+//  Player
+// ============================================================
+let player,enemies,gameOver,gameWin,animId;
+const keys={};
+window.addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;
+  if(['w','a','s','d','shift','arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase()))e.preventDefault()});
+window.addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false});
+document.getElementById('rb').addEventListener('click',()=>initGame());
+
+function createPlayer(){return{x:1.5*T,y:1.5*T,r:T*.32,speed:2.2,sneaking:false}}
+
+function updatePlayer(dt){
+  if(gameOver||gameWin)return;
+  player.sneaking=!!keys['shift'];
+  const spd=player.sneaking?player.speed*.5:player.speed;
+  let dx=0,dy=0;
+  if(keys['w']||keys['arrowup'])dy=-1;
+  if(keys['s']||keys['arrowdown'])dy=1;
+  if(keys['a']||keys['arrowleft'])dx=-1;
+  if(keys['d']||keys['arrowright'])dx=1;
+  if(dx&&dy){dx*=.707;dy*=.707}
+  const nx=player.x+dx*spd,ny=player.y+dy*spd,r=player.r;
+  if(!isWall(Math.floor((nx-r)/T),Math.floor((player.y-r)/T))&&
+     !isWall(Math.floor((nx+r)/T),Math.floor((player.y-r)/T))&&
+     !isWall(Math.floor((nx-r)/T),Math.floor((player.y+r)/T))&&
+     !isWall(Math.floor((nx+r)/T),Math.floor((player.y+r)/T)))player.x=nx;
+  if(!isWall(Math.floor((player.x-r)/T),Math.floor((ny-r)/T))&&
+     !isWall(Math.floor((player.x+r)/T),Math.floor((ny-r)/T))&&
+     !isWall(Math.floor((player.x-r)/T),Math.floor((ny+r)/T))&&
+     !isWall(Math.floor((player.x+r)/T),Math.floor((ny+r)/T)))player.y=ny;
+  const pc=Math.floor(player.x/T),pr=Math.floor(player.y/T);
+  if(MAP[pr]&&MAP[pr][pc]===2){gameWin=true;showMsg('🎉 成功逃脱！','#2ecc71','你在黑暗中找到了出路')}
+}
+
+// ============================================================
+//  Enemy AI FSM
+// ============================================================
+const SC={PATROL:'#aaaaaa',ALERT:'#f39c12',CHASE:'#e74c3c',LOST:'#9b59b6',RETURN:'#1abc9c'};
+const SL={PATROL:'巡逻中',ALERT:'⚠️ 发现！',CHASE:'🔥 追逐！',LOST:'❓ 搜索…',RETURN:'↩️ 返回'};
+
+function createEnemy(path,vd,va,spd,id){
+  const s=path[0];
+  return{id,x:(s.x+.5)*T,y:(s.y+.5)*T,r:T*.32,speed:spd,
+    viewDist:vd*T,viewAngle:va,facing:0,
+    patrolPath:path,patrolIndex:0,patrolFwd:true,
+    patrolWait:0,patrolWaitMax:1.0,
+    state:'PATROL',stateTimer:0,
+    lastSeenX:0,lastSeenY:0,alertTimer:0,lostTimer:0,
+    curPath:null,pathIdx:0,
+    scanDir:1,scanOff:0}
+}
+
+function patrolTarget(e){const p=e.patrolPath[e.patrolIndex];return{x:(p.x+.5)*T,y:(p.y+.5)*T}}
+function advPatrol(e){
+  if(e.patrolFwd){e.patrolIndex++;if(e.patrolIndex>=e.patrolPath.length){e.patrolFwd=false;e.patrolIndex=Math.max(0,e.patrolPath.length-2)}}
+  else{e.patrolIndex--;if(e.patrolIndex<0){e.patrolFwd=true;e.patrolIndex=Math.min(1,e.patrolPath.length-1)}}
+}
+function canSee(e){
+  const d=dist(e,player);
+  const ed=player.sneaking?e.viewDist*.45:e.viewDist;
+  if(d>ed)return false;
+  const ang=Math.atan2(player.y-e.y,player.x-e.x);
+  let diff=ang-e.facing;while(diff>Math.PI)diff-=2*Math.PI;while(diff<-Math.PI)diff+=2*Math.PI;
+  if(Math.abs(diff)>e.viewAngle)return false;
+  return hasLOS(e.x,e.y,player.x,player.y)
+}
+function moveTo(e,tx,ty,sp){
+  const dx=tx-e.x,dy=ty-e.y,d=Math.hypot(dx,dy);
+  if(d<2)return true;
+  e.x+=(dx/d)*sp;e.y+=(dy/d)*sp;e.facing=Math.atan2(dy,dx);return false
+}
+function followPath(e,sp){
+  if(!e.curPath||e.pathIdx>=e.curPath.length)return true;
+  const n=e.curPath[e.pathIdx];
+  if(moveTo(e,(n.x+.5)*T,(n.y+.5)*T,sp))e.pathIdx++;
+  return e.pathIdx>=e.curPath.length
+}
+function compPath(e,tx,ty){
+  e.curPath=aStar(Math.floor(e.x/T),Math.floor(e.y/T),Math.floor(tx/T),Math.floor(ty/T));
+  e.pathIdx=1
+}
+
+function updateEnemy(e,dt){
+  if(gameOver||gameWin)return;
+  // Leave footprints
+  addFootprint(e.x,e.y);
+  const sees=canSee(e);
+  switch(e.state){
+    case'PATROL':{
+      if(e.patrolWait>0){e.patrolWait-=dt;e.scanOff+=e.scanDir*dt;if(Math.abs(e.scanOff)>.7)e.scanDir*=-1;e.facing+=e.scanDir*dt*.9}
+      else{const tgt=patrolTarget(e);if(moveTo(e,tgt.x,tgt.y,e.speed*.55)){advPatrol(e);e.patrolWait=e.patrolWaitMax+Math.random()*.8;e.scanOff=0}}
+      if(sees){e.state='ALERT';e.alertTimer=.55;e.lastSeenX=player.x;e.lastSeenY=player.y}
+      break}
+    case'ALERT':{
+      e.alertTimer-=dt;e.facing=Math.atan2(player.y-e.y,player.x-e.x);
+      if(sees){e.lastSeenX=player.x;e.lastSeenY=player.y}
+      if(e.alertTimer<=0){if(sees){e.state='CHASE';e.stateTimer=0;compPath(e,player.x,player.y)}else{e.state='LOST';e.lostTimer=3.5;compPath(e,e.lastSeenX,e.lastSeenY)}}
+      break}
+    case'CHASE':{
+      if(sees){e.lastSeenX=player.x;e.lastSeenY=player.y;e.stateTimer+=dt;if(e.stateTimer>.25){compPath(e,player.x,player.y);e.stateTimer=0}}
+      followPath(e,e.speed*1.3);
+      if(dist(e,player)<T*.55){gameOver=true;showMsg('💀 被抓住了！','#e74c3c','观察脚印的方向，预判敌人位置')}
+      if(!sees){e.state='LOST';e.lostTimer=4;compPath(e,e.lastSeenX,e.lastSeenY)}
+      break}
+    case'LOST':{
+      e.lostTimer-=dt;followPath(e,e.speed*.75);
+      e.facing+=Math.sin(Date.now()/250)*.035;
+      if(sees){e.state='CHASE';e.stateTimer=0;compPath(e,player.x,player.y);break}
+      if(e.lostTimer<=0){e.state='RETURN';const pp=e.patrolPath[e.patrolIndex];compPath(e,(pp.x+.5)*T,(pp.y+.5)*T)}
+      break}
+    case'RETURN':{
+      const done=followPath(e,e.speed*.6);
+      if(sees){e.state='ALERT';e.alertTimer=.4;e.lastSeenX=player.x;e.lastSeenY=player.y;break}
+      if(done){e.state='PATROL';e.patrolWait=.5}
+      break}
+  }
+}
+
+// ============================================================
+//  Rendering
+// ============================================================
+function drawMap(){
+  for(let r=0;r<RO;r++)for(let cc=0;cc<CO;cc++){
+    const x=cc*T,y=r*T,v=MAP[r][cc];
+    // Exit is always visible regardless of FOW
+    if(v===2){c.fillStyle='#0f2f0f';c.fillRect(x,y,T,T);
+      c.fillStyle='#2ecc71';c.font=`${T*.6}px sans-serif`;c.textAlign='center';c.textBaseline='middle';c.fillText('🚪',x+T/2,y+T/2);
+      // Pulsing glow to draw attention
+      const glow=.3+.2*Math.sin(Date.now()/400);
+      c.globalAlpha=glow;c.shadowColor='#2ecc71';c.shadowBlur=20;
+      c.fillStyle='#2ecc71';c.fillRect(x+2,y+2,T-4,T-4);
+      c.shadowBlur=0;c.globalAlpha=1;
+      continue}
+    if(!seenMap[r][cc]){c.fillStyle='#000';c.fillRect(x,y,T,T);continue}
+    const vis=visMap[r][cc];
+    if(v===1){c.fillStyle=vis?'#2c2c48':'#151525';c.fillRect(x,y,T,T);
+      if(vis){c.fillStyle='#3a3a5c';c.fillRect(x+1,y+1,T-2,T-4)}}
+    else{c.fillStyle=vis?'#131a2e':'#090d18';c.fillRect(x,y,T,T)}
+  }
+}
+
+function drawFootprints(){
+  for(const f of footprints){
+    const fc=Math.floor(f.x/T),fr=Math.floor(f.y/T);
+    if(!visMap[fr]||!visMap[fr][fc])continue; // Only show in visible area
+    const alpha=.25*(1-f.age/f.maxAge);
+    if(alpha<=0)continue;
+    c.globalAlpha=alpha;
+    c.fillStyle='#665544';
+    c.beginPath();c.arc(f.x,f.y,2.5,0,Math.PI*2);c.fill();
+    c.globalAlpha=1;
+  }
+}
+
+function drawPlayer(){
+  const a=player.sneaking?.6:1;
+  c.globalAlpha=a;
+  c.fillStyle='#4a90d9';c.beginPath();c.arc(player.x,player.y,player.r,0,Math.PI*2);c.fill();
+  c.strokeStyle='#6ab0ff';c.lineWidth=2;c.stroke();
+  c.fillStyle='#fff';c.beginPath();c.arc(player.x+3.5,player.y-2.5,2.5,0,Math.PI*2);c.arc(player.x-3.5,player.y-2.5,2.5,0,Math.PI*2);c.fill();
+  c.fillStyle='#222';c.beginPath();c.arc(player.x+3.5,player.y-2.5,1.2,0,Math.PI*2);c.arc(player.x-3.5,player.y-2.5,1.2,0,Math.PI*2);c.fill();
+  if(player.sneaking){c.font='9px sans-serif';c.fillStyle='rgba(255,255,255,.5)';c.textAlign='center';c.fillText('潜行',player.x,player.y-player.r-5)}
+  c.globalAlpha=1;
+}
+
+function drawEnemyVis(e){
+  const col=SC[e.state],alpha=e.state==='CHASE'?.18:.08;
+  c.save();c.translate(e.x,e.y);c.rotate(e.facing);
+  c.beginPath();c.moveTo(0,0);c.arc(0,0,e.viewDist,-e.viewAngle,e.viewAngle);c.closePath();
+  c.fillStyle=col;c.globalAlpha=alpha;c.fill();
+  c.strokeStyle=col;c.globalAlpha=alpha*2.5;c.lineWidth=1;c.stroke();
+  c.restore();c.globalAlpha=1;
+}
+
+function drawEnemy(e){
+  // Only draw if in player's visible tiles
+  const ec=Math.floor(e.x/T),er=Math.floor(e.y/T);
+  if(!visMap[er]||!visMap[er][ec])return; // HIDDEN in fog
+  drawEnemyVis(e);
+  c.fillStyle=SC[e.state];c.beginPath();c.arc(e.x,e.y,e.r,0,Math.PI*2);c.fill();
+  c.strokeStyle='#fff';c.lineWidth=1.5;c.stroke();
+  const ex=e.x+Math.cos(e.facing)*5,ey=e.y+Math.sin(e.facing)*5;
+  c.fillStyle='#fff';c.beginPath();c.arc(ex,ey,3.5,0,Math.PI*2);c.fill();
+  c.fillStyle='#000';c.beginPath();c.arc(ex+Math.cos(e.facing)*1.5,ey+Math.sin(e.facing)*1.5,1.8,0,Math.PI*2);c.fill();
+  c.font='10px sans-serif';c.textAlign='center';c.fillStyle=SC[e.state];c.fillText(SL[e.state],e.x,e.y-e.r-7);
+  c.font='bold 11px sans-serif';c.fillStyle='#000';c.textBaseline='middle';c.textAlign='center';c.fillText(e.id,e.x,e.y);
+}
+
+// True FOW overlay: black out non-visible tiles
+function drawFOW(){
+  fogCtx.clearRect(0,0,W,H);
+  fogCtx.fillStyle='rgba(0,0,0,0.93)';
+  fogCtx.fillRect(0,0,W,H);
+  // Cut out visible tiles with soft edges
+  fogCtx.globalCompositeOperation='destination-out';
+  // Radial gradient centered on player for soft falloff
+  const grad=fogCtx.createRadialGradient(player.x,player.y,T*1,player.x,player.y,T*7);
+  grad.addColorStop(0,'rgba(0,0,0,1)');
+  grad.addColorStop(.7,'rgba(0,0,0,.8)');
+  grad.addColorStop(1,'rgba(0,0,0,0)');
+  fogCtx.fillStyle=grad;
+  fogCtx.fillRect(0,0,W,H);
+  // Additionally cut per-visible-tile for LOS accuracy
+  for(let r=0;r<RO;r++)for(let cc=0;cc<CO;cc++){
+    if(!visMap[r][cc])continue;
+    const d=Math.hypot((cc+.5)*T-player.x,(r+.5)*T-player.y);
+    const maxD=T*7;
+    const a=Math.max(0,1-d/maxD);
+    fogCtx.globalAlpha=a;
+    fogCtx.fillStyle='#000';
+    fogCtx.fillRect(cc*T-1,r*T-1,T+2,T+2);
+  }
+  fogCtx.globalAlpha=1;
+  fogCtx.globalCompositeOperation='source-over';
+  // Always cut out exit tile from fog
+  for(let r=0;r<RO;r++)for(let cc=0;cc<CO;cc++){
+    if(MAP[r][cc]===2){
+      fogCtx.globalCompositeOperation='destination-out';
+      fogCtx.globalAlpha=1;
+      fogCtx.fillStyle='#000';
+      fogCtx.fillRect(cc*T-1,r*T-1,T+2,T+2);
+      fogCtx.globalCompositeOperation='source-over';
+    }
+  }
+  // Stamp dim for seen-but-not-visible tiles
+  // (already handled by drawMap using seenMap)
+  c.drawImage(fogCv,0,0);
+}
+
+// ============================================================
+//  HUD
+// ============================================================
+function showMsg(text,color,sub=''){
+  document.getElementById('mt').textContent=text;
+  document.getElementById('msg').style.color=color;
+  document.getElementById('msg').style.display='block';
+  document.getElementById('ms').textContent=sub;
+  document.getElementById('rb').style.display='block';
+}
+
+// ============================================================
+//  Game loop (fixed: single rAF)
+// ============================================================
+let lastT=0;
+function loop(time){
+  const dt=Math.min((time-lastT)/1000,.05);lastT=time;
+  updatePlayer(dt);
+  enemies.forEach(e=>updateEnemy(e,dt));
+  updateFootprints(dt);
+  // Compute true visibility
+  const vr=player.sneaking?T*7.5:T*6;
+  computeVisibility(player.x,player.y,vr);
+  // Draw
+  c.fillStyle='#000';c.fillRect(0,0,W,H);
+  drawMap();
+  drawFootprints();
+  enemies.forEach(e=>drawEnemy(e));
+  drawPlayer();
+  drawFOW();
+  animId=requestAnimationFrame(loop)
+}
+
+function initGame(){
+  if(animId)cancelAnimationFrame(animId);animId=null;
+  gameOver=false;gameWin=false;
+  document.getElementById('msg').style.display='none';
+  document.getElementById('rb').style.display='none';
+  resetVisMaps();
+  footprints=[];
+  player=createPlayer();
+  enemies=[
+    createEnemy([{x:5,y:3},{x:8,y:3},{x:8,y:5},{x:5,y:5}],5,Math.PI/4,1.9,'A'),
+    createEnemy([{x:18,y:1},{x:18,y:5},{x:22,y:5},{x:22,y:1}],5,Math.PI/3.5,1.7,'B'),
+    createEnemy([{x:11,y:5},{x:11,y:9},{x:14,y:9},{x:14,y:5}],5,Math.PI/3,2.0,'C'),
+    createEnemy([{x:5,y:13},{x:10,y:13},{x:10,y:15},{x:16,y:15},{x:16,y:13}],4.5,Math.PI/4,2.1,'D'),
+    createEnemy([{x:20,y:11},{x:20,y:15},{x:23,y:15},{x:23,y:11}],4,Math.PI/3.5,1.8,'E'),
+  ];
+  lastT=performance.now();
+  animId=requestAnimationFrame(loop)
+}
+initGame();
+</script>
+</body>
+</html>

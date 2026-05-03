@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>Three.js 第一人称探索 v2</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { overflow: hidden; background: #000; font-family: 'Segoe UI', sans-serif; }
+  canvas { display: block; }
+
+  /* ── HUD 层 ── */
+  #crosshair {
+    position: fixed; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 24px; height: 24px;
+    pointer-events: none; z-index: 10;
+  }
+  #crosshair::before, #crosshair::after {
+    content: ''; position: absolute; background: rgba(255,255,255,0.7);
+  }
+  #crosshair::before { width: 2px; height: 100%; left: 50%; transform: translateX(-50%); }
+  #crosshair::after  { height: 2px; width: 100%; top: 50%; transform: translateY(-50%); }
+
+  #hud {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+    color: #fff; font-size: 14px; text-align: center;
+    background: rgba(0,0,0,0.55); padding: 10px 24px; border-radius: 8px;
+    pointer-events: none; z-index: 10; line-height: 1.6;
+  }
+  #hud .key { display: inline-block; background: rgba(255,255,255,0.15);
+    padding: 1px 7px; border-radius: 4px; margin: 0 2px; font-size: 13px; }
+
+  #goal-msg {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    color: #fff; font-size: 28px; font-weight: bold;
+    text-shadow: 0 0 20px #0ff, 0 0 40px #0ff;
+    pointer-events: none; z-index: 20;
+    opacity: 0; transition: opacity 0.5s;
+  }
+  #goal-msg.show { opacity: 1; }
+
+  #lock-screen {
+    position: fixed; inset: 0; z-index: 100;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    background: rgba(0,0,0,0.82); color: #fff;
+    cursor: pointer;
+  }
+  #lock-screen h1 { font-size: 32px; margin-bottom: 12px; }
+  #lock-screen p  { font-size: 16px; opacity: 0.7; }
+  #lock-screen.hidden { display: none; }
+
+  /* 距离指示器 */
+  #distance {
+    position: fixed; top: 24px; right: 24px;
+    color: #0ff; font-size: 14px; font-family: monospace;
+    background: rgba(0,0,0,0.5); padding: 6px 14px; border-radius: 6px;
+    pointer-events: none; z-index: 10;
+  }
+
+  /* 小地图 */
+  #minimap {
+    position: fixed; top: 24px; left: 24px;
+    width: 140px; height: 140px;
+    border: 2px solid rgba(0,255,255,0.4);
+    border-radius: 8px; overflow: hidden;
+    pointer-events: none; z-index: 10;
+    background: rgba(0,0,0,0.5);
+  }
+</style>
+</head>
+<body>
+
+<div id="lock-screen">
+  <h1>🎮 第一人称探索</h1>
+  <p>点击任意位置开始 — 鼠标控制视角，WASD 移动</p>
+</div>
+
+<div id="crosshair"></div>
+<div id="minimap"></div>
+<div id="hud">
+  <span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span> 移动 &nbsp;|&nbsp;
+  <span class="key">鼠标</span> 视角 &nbsp;|&nbsp;
+  <span class="key">Shift</span> 加速 &nbsp;|&nbsp;
+  <span class="key">ESC</span> 释放鼠标
+</div>
+<div id="distance">目标距离: --</div>
+<div id="goal-msg">🎯 到达目标！</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.164.1/build/three.module.js"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+// ═══════════════════════════════════════════
+// 1. 基础设施：渲染器 / 场景 / 相机
+// ═══════════════════════════════════════════
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0d0d1a);
+scene.fog = new THREE.FogExp2(0x0d0d1a, 0.018);
+
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 200);
+camera.position.set(0, 1.7, 0);
+
+// ── 小地图相机 ──
+const minimapCam = new THREE.OrthographicCamera(-25, 25, 25, -25, 0.1, 100);
+minimapCam.position.set(0, 50, 0);
+minimapCam.lookAt(0, 0, 0);
+const minimapTarget = new THREE.WebGLRenderTarget(280, 280);
+
+// ═══════════════════════════════════════════
+// 2. 灯光
+// ═══════════════════════════════════════════
+scene.add(new THREE.AmbientLight(0x303050, 0.5));
+
+const dirLight = new THREE.DirectionalLight(0xffe4c4, 1.4);
+dirLight.position.set(15, 25, 10);
+dirLight.castShadow = true;
+dirLight.shadow.mapSize.set(2048, 2048);
+dirLight.shadow.camera.near = 0.5;
+dirLight.shadow.camera.far = 80;
+dirLight.shadow.camera.left = -35;
+dirLight.shadow.camera.right = 35;
+dirLight.shadow.camera.top = 35;
+dirLight.shadow.camera.bottom = -35;
+dirLight.shadow.bias = -0.001;
+scene.add(dirLight);
+
+// 补一盏冷色点光
+const fillLight = new THREE.PointLight(0x4466ff, 0.8, 40);
+fillLight.position.set(-10, 8, -10);
+scene.add(fillLight);
+
+// ═══════════════════════════════════════════
+// 3. 材质库
+// ═══════════════════════════════════════════
+const mats = {
+  stone:  new THREE.MeshStandardMaterial({ color: 0x5566aa, roughness: 0.65, metalness: 0.15 }),
+  rust:   new THREE.MeshStandardMaterial({ color: 0x8b4513, roughness: 0.9,  metalness: 0.4 }),
+  jade:   new THREE.MeshStandardMaterial({ color: 0x2a9d6a, roughness: 0.3,  metalness: 0.2 }),
+  purple: new THREE.MeshStandardMaterial({ color: 0x7b4faa, roughness: 0.5,  metalness: 0.3 }),
+  glow:   new THREE.MeshStandardMaterial({ color: 0xff6644, emissive: 0xff3311, emissiveIntensity: 0.6, roughness: 0.4, metalness: 0.5 }),
+  dark:   new THREE.MeshStandardMaterial({ color: 0x333344, roughness: 0.8,  metalness: 0.1 }),
+  glass:  new THREE.MeshStandardMaterial({ color: 0x88ccff, roughness: 0.1,  metalness: 0.9, transparent: true, opacity: 0.5 }),
+};
+
+// ═══════════════════════════════════════════
+// 4. 场景元素
+// ═══════════════════════════════════════════
+
+// ── 地面（棋盘纹理） ──
+const checkerCanvas = document.createElement('canvas');
+checkerCanvas.width = checkerCanvas.height = 256;
+const ctx = checkerCanvas.getContext('2d');
+for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) {
+  ctx.fillStyle = (i + j) % 2 === 0 ? '#2a2a40' : '#252538';
+  ctx.fillRect(i * 16, j * 16, 16, 16);
+}
+const checkerTex = new THREE.CanvasTexture(checkerCanvas);
+checkerTex.wrapS = checkerTex.wrapT = THREE.RepeatWrapping;
+checkerTex.repeat.set(10, 10);
+
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(80, 80),
+  new THREE.MeshStandardMaterial({ map: checkerTex, roughness: 0.85, metalness: 0.1 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+const gridHelper = new THREE.GridHelper(80, 40, 0x3a3a55, 0x2a2a42);
+gridHelper.position.y = 0.01;
+scene.add(gridHelper);
+
+// ── 碰撞系统：支持旋转物体的 OBB 简化检测 ──
+// 为每个障碍物存储：mesh 引用 + 世界空间 8 个顶点（每帧不重算，静态即可）
+const obstacles = []; // { mesh, aabb } — 倾斜物体用膨胀 AABB 近似
+
+function addObstacle(mesh) {
+  scene.add(mesh);
+  mesh.updateMatrixWorld(true);
+  const aabb = new THREE.Box3().setFromObject(mesh).expandByScalar(0.05);
+  obstacles.push({ mesh, aabb });
+}
+
+// ── A. 正立方块（原有 + 新增） ──
+const uprightBoxes = [
+  { x: -5, z: -8, w: 2, h: 3.5, d: 2, mat: 'stone' },
+  { x:  6, z: -4, w: 1.5, h: 5, d: 1.5, mat: 'purple' },
+  { x: -3, z:  6, w: 3, h: 2.2, d: 1, mat: 'jade' },
+  { x:  8, z:  8, w: 2, h: 4, d: 2, mat: 'rust' },
+  { x: -8, z: -2, w: 1, h: 2.5, d: 4, mat: 'stone' },
+  { x: -12, z: -12, w: 3, h: 6, d: 3, mat: 'dark' },
+  { x:  14, z:  5, w: 1.5, h: 3, d: 6, mat: 'purple' },
+  { x:  0, z: -15, w: 5, h: 1.2, d: 1.2, mat: 'stone' },  // 矮墙
+];
+for (const b of uprightBoxes) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), mats[b.mat]);
+  mesh.position.set(b.x, b.h / 2, b.z);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  addObstacle(mesh);
+}
+
+// ── B. 倾斜方块（核心新增！） ──
+const tiltedBoxes = [
+  // { position, size, rotation(Euler度数), material }
+  { x: 3,   y: 1.5, z: -10, w: 2.5, h: 2.5, d: 1.5, rx: 0,  ry: 30,  rz: 15,  mat: 'glow' },
+  { x: -9,  y: 1.0, z: 4,   w: 3,   h: 1.5, d: 2,   rx: 20, ry: -45, rz: 0,   mat: 'jade' },
+  { x: 10,  y: 2.0, z: -8,  w: 1.5, h: 4,   d: 1.5, rx: 0,  ry: 60,  rz: -12, mat: 'purple' },
+  { x: -6,  y: 1.2, z: -14, w: 2,   h: 2,   d: 3,   rx: -15,ry: 20,  rz: 10,  mat: 'rust' },
+  { x: 15,  y: 1.5, z: -2,  w: 2,   h: 3,   d: 2,   rx: 10, ry: -30, rz: 25,  mat: 'glass' },
+  { x: -14, y: 0.8, z: 8,   w: 4,   h: 1.2, d: 2,   rx: 0,  ry: 15,  rz: -20, mat: 'glow' },
+  { x: 5,   y: 2.5, z: 12,  w: 1.5, h: 5,   d: 1.5, rx: 8,  ry: 45,  rz: 0,   mat: 'stone' },
+  { x: -2,  y: 3.0, z: -6,  w: 1.2, h: 1.2, d: 1.2, rx: 45, ry: 45,  rz: 0,   mat: 'glass' }, // 悬浮旋转小方块
+];
+const deg = THREE.MathUtils.degToRad;
+for (const b of tiltedBoxes) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), mats[b.mat]);
+  mesh.position.set(b.x, b.y, b.z);
+  mesh.rotation.set(deg(b.rx), deg(b.ry), deg(b.rz));
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  addObstacle(mesh);
+}
+
+// ── C. 圆柱体（增加几何多样性） ──
+const cylinders = [
+  { x: -10, z: 12,  r: 0.8, h: 4,  mat: 'stone' },
+  { x:  12, z: 12,  r: 1.2, h: 3,  mat: 'rust' },
+  { x:  -1, z: 10,  r: 0.5, h: 6,  mat: 'purple' },
+];
+for (const c of cylinders) {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(c.r, c.r, c.h, 16), mats[c.mat]);
+  mesh.position.set(c.x, c.h / 2, c.z);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  addObstacle(mesh);
+}
+
+// ── D. 拱门（两根柱子 + 横梁） ──
+function createArch(x, z, rotY, mat) {
+  const group = new THREE.Group();
+  const pillar = new THREE.BoxGeometry(0.6, 4, 0.6);
+  const beam   = new THREE.BoxGeometry(0.6, 0.6, 3.5);
+  const pL = new THREE.Mesh(pillar, mats[mat]); pL.position.set(0, 2, -1.5);
+  const pR = new THREE.Mesh(pillar, mats[mat]); pR.position.set(0, 2,  1.5);
+  const bm = new THREE.Mesh(beam,   mats[mat]); bm.position.set(0, 4.3, 0);
+  [pL, pR, bm].forEach(m => { m.castShadow = true; m.receiveShadow = true; group.add(m); });
+  group.position.set(x, 0, z);
+  group.rotation.y = deg(rotY);
+  scene.add(group);
+  // 碰撞只加柱子
+  group.updateMatrixWorld(true);
+  [pL, pR].forEach(m => {
+    obstacles.push({ mesh: m, aabb: new THREE.Box3().setFromObject(m).expandByScalar(0.05) });
+  });
+}
+createArch(-5, -1, 0, 'dark');
+createArch(10, -14, 45, 'stone');
+
+// ── E. 场景点光源装饰 ──
+const sceneLights = [
+  { x: 3,   y: 3, z: -10, color: 0xff4422, intensity: 1.5, dist: 10 },  // 发光方块附近
+  { x: -14, y: 2, z: 8,   color: 0xff6622, intensity: 1.2, dist: 8 },
+  { x: -5,  y: 5, z: -1,  color: 0x6644ff, intensity: 0.8, dist: 12 },  // 拱门上方
+];
+for (const l of sceneLights) {
+  const pl = new THREE.PointLight(l.color, l.intensity, l.dist);
+  pl.position.set(l.x, l.y, l.z);
+  scene.add(pl);
+}
+
+// ═══════════════════════════════════════════
+// 5. 粒子系统（漂浮的环境粒子）
+// ═══════════════════════════════════════════
+const PARTICLE_COUNT = 600;
+const particleGeo = new THREE.BufferGeometry();
+const pPositions = new Float32Array(PARTICLE_COUNT * 3);
+const pSpeeds    = new Float32Array(PARTICLE_COUNT);
+for (let i = 0; i < PARTICLE_COUNT; i++) {
+  pPositions[i * 3]     = (Math.random() - 0.5) * 60;
+  pPositions[i * 3 + 1] = Math.random() * 15;
+  pPositions[i * 3 + 2] = (Math.random() - 0.5) * 60;
+  pSpeeds[i] = 0.2 + Math.random() * 0.5;
+}
+particleGeo.setAttribute('position', new THREE.BufferAttribute(pPositions, 3));
+const particleMat = new THREE.PointsMaterial({
+  color: 0x8899cc, size: 0.08, transparent: true, opacity: 0.6,
+  sizeAttenuation: true, depthWrite: false
+});
+const particles = new THREE.Points(particleGeo, particleMat);
+scene.add(particles);
+
+// ═══════════════════════════════════════════
+// 6. 目标点
+// ═══════════════════════════════════════════
+const GOAL_POS = new THREE.Vector3(12, 0, -14);
+const goalGroup = new THREE.Group();
+goalGroup.position.copy(GOAL_POS);
+
+// 底座光柱
+const pillarGeo = new THREE.CylinderGeometry(0.7, 0.7, 5, 16, 1, true);
+const pillarMat = new THREE.MeshBasicMaterial({
+  color: 0x00ffff, transparent: true, opacity: 0.12,
+  side: THREE.DoubleSide, depthWrite: false
+});
+goalGroup.add(new THREE.Mesh(pillarGeo, pillarMat).translateY(2.5));
+
+// 浮动菱形
+const diamond = new THREE.Mesh(
+  new THREE.OctahedronGeometry(0.55, 0),
+  new THREE.MeshStandardMaterial({
+    color: 0x00ffff, emissive: 0x00aaaa, emissiveIntensity: 2,
+    roughness: 0.15, metalness: 0.85
+  })
+);
+diamond.position.y = 2.5;
+diamond.castShadow = true;
+goalGroup.add(diamond);
+
+// 环绕小球
+for (let i = 0; i < 3; i++) {
+  const orb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.1, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0x00ffff })
+  );
+  orb.userData.orbitIndex = i;
+  orb.userData.orbitRadius = 1.2;
+  goalGroup.add(orb);
+}
+
+const goalLight = new THREE.PointLight(0x00ffff, 2.5, 15);
+goalLight.position.y = 3;
+goalGroup.add(goalLight);
+scene.add(goalGroup);
+
+// ── 玩家位置标记（小地图用） ──
+const playerMarker = new THREE.Mesh(
+  new THREE.ConeGeometry(0.8, 1.5, 3),
+  new THREE.MeshBasicMaterial({ color: 0x00ff00 })
+);
+playerMarker.rotation.x = -Math.PI / 2;
+scene.add(playerMarker);
+
+// ═══════════════════════════════════════════
+// 7. 第一人称控制器
+// ═══════════════════════════════════════════
+const euler = new THREE.Euler(0, 0, 0, 'YXZ');
+const MOVE_SPEED = 6;
+const SPRINT_MULT = 1.8;
+const MOUSE_SENS = 0.002;
+const PI_HALF = Math.PI / 2;
+const keys = {};
+let locked = false;
+
+const lockScreen = document.getElementById('lock-screen');
+
+document.addEventListener('click', () => {
+  if (!locked) renderer.domElement.requestPointerLock();
+});
+document.addEventListener('pointerlockchange', () => {
+  locked = !!document.pointerLockElement;
+  lockScreen.classList.toggle('hidden', locked);
+});
+document.addEventListener('mousemove', e => {
+  if (!locked) return;
+  euler.setFromQuaternion(camera.quaternion);
+  euler.y -= e.movementX * MOUSE_SENS;
+  euler.x -= e.movementY * MOUSE_SENS;
+  euler.x = Math.max(-PI_HALF, Math.min(PI_HALF, euler.x));
+  camera.quaternion.setFromEuler(euler);
+});
+document.addEventListener('keydown', e => keys[e.code] = true);
+document.addEventListener('keyup',   e => keys[e.code] = false);
+
+// 移动 + 碰撞检测
+const moveDir = new THREE.Vector3();
+const playerBox = new THREE.Box3();
+const PLAYER_SIZE = new THREE.Vector3(0.6, 1.7, 0.6);
+
+function movePlayer(dt) {
+  moveDir.set(0, 0, 0);
+  if (keys['KeyW'] || keys['ArrowUp'])    moveDir.z -= 1;
+  if (keys['KeyS'] || keys['ArrowDown'])  moveDir.z += 1;
+  if (keys['KeyA'] || keys['ArrowLeft'])  moveDir.x -= 1;
+  if (keys['KeyD'] || keys['ArrowRight']) moveDir.x += 1;
+  if (moveDir.lengthSq() === 0) return;
+
+  const speed = MOVE_SPEED * (keys['ShiftLeft'] || keys['ShiftRight'] ? SPRINT_MULT : 1);
+  moveDir.normalize().multiplyScalar(speed * dt);
+  moveDir.applyQuaternion(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, euler.y, 0)));
+
+  const pos = camera.position;
+  for (const axis of ['x', 'z']) {
+    const old = pos[axis];
+    pos[axis] += moveDir[axis];
+    playerBox.setFromCenterAndSize(pos, PLAYER_SIZE);
+    if (obstacles.some(ob => ob.aabb.intersectsBox(playerBox))) {
+      pos[axis] = old;
+    }
+  }
+
+  pos.x = THREE.MathUtils.clamp(pos.x, -38, 38);
+  pos.z = THREE.MathUtils.clamp(pos.z, -38, 38);
+}
+
+// ═══════════════════════════════════════════
+// 8. 动画循环
+// ═══════════════════════════════════════════
+let goalReached = false;
+const clock = new THREE.Clock();
+const goalMsgEl = document.getElementById('goal-msg');
+const distEl = document.getElementById('distance');
+const minimapEl = document.getElementById('minimap');
+
+// 小地图 canvas 叠加
+const minimapCanvas = document.createElement('canvas');
+minimapCanvas.width = minimapCanvas.height = 140;
+minimapCanvas.style.cssText = 'width:100%;height:100%;';
+minimapEl.appendChild(minimapCanvas);
+const mmCtx = minimapCanvas.getContext('2d');
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.1);
+  const t = clock.elapsedTime;
+
+  movePlayer(dt);
+
+  // 粒子缓慢上升
+  const posArr = particleGeo.attributes.position.array;
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    posArr[i * 3 + 1] += pSpeeds[i] * dt;
+    if (posArr[i * 3 + 1] > 15) posArr[i * 3 + 1] = 0;
+  }
+  particleGeo.attributes.position.needsUpdate = true;
+
+  // 目标动画
+  diamond.rotation.y = t * 1.5;
+  diamond.rotation.x = Math.sin(t) * 0.3;
+  diamond.position.y = 2.5 + Math.sin(t * 2) * 0.3;
+  goalLight.intensity = 2.5 + Math.sin(t * 3) * 1;
+
+  // 环绕小球
+  goalGroup.children.forEach(child => {
+    if (child.userData.orbitIndex !== undefined) {
+      const angle = t * 2 + child.userData.orbitIndex * (Math.PI * 2 / 3);
+      const r = child.userData.orbitRadius;
+      child.position.set(Math.cos(angle) * r, 2.5 + Math.sin(t * 3) * 0.2, Math.sin(angle) * r);
+    }
+  });
+
+  // 距离 & 到达检测
+  const dist = camera.position.distanceTo(new THREE.Vector3(GOAL_POS.x, camera.position.y, GOAL_POS.z));
+  distEl.textContent = `目标距离: ${dist.toFixed(1)} m`;
+
+  if (!goalReached && dist < 2.0) {
+    goalReached = true;
+    goalMsgEl.classList.add('show');
+    distEl.textContent = '目标距离: 已到达 ✓';
+    setTimeout(() => { goalReached = false; goalMsgEl.classList.remove('show'); }, 3000);
+  }
+
+  // 更新玩家标记（小地图用）
+  playerMarker.position.set(camera.position.x, 40, camera.position.z);
+  playerMarker.rotation.z = -euler.y;
+
+  // ── 渲染主场景 ──
+  playerMarker.visible = false;
+  renderer.setViewport(0, 0, innerWidth, innerHeight);
+  renderer.setScissorTest(false);
+  renderer.render(scene, camera);
+
+  // ── 渲染小地图 ──
+  playerMarker.visible = true;
+  minimapCam.position.set(camera.position.x, 50, camera.position.z);
+  renderer.setRenderTarget(minimapTarget);
+  renderer.render(scene, minimapCam);
+  renderer.setRenderTarget(null);
+
+  // 将小地图 RT 绘制到 canvas
+  const mmImage = new ImageData(280, 280);
+  const pixelBuf = new Uint8Array(280 * 280 * 4);
+  renderer.readRenderTargetPixels(minimapTarget, 0, 0, 280, 280, pixelBuf);
+  // WebGL Y 轴反转
+  const mmCanvas2 = minimapCanvas;
+  const w = 280, h = 280;
+  for (let y = 0; y < h; y++) {
+    const srcRow = (h - 1 - y) * w * 4;
+    const dstRow = y * w * 4;
+    for (let x = 0; x < w * 4; x++) mmImage.data[dstRow + x] = pixelBuf[srcRow + x];
+  }
+  const tmpCanvas = document.createElement('canvas');
+  tmpCanvas.width = tmpCanvas.height = 280;
+  tmpCanvas.getContext('2d').putImageData(mmImage, 0, 0);
+  mmCtx.clearRect(0, 0, 140, 140);
+  mmCtx.drawImage(tmpCanvas, 0, 0, 140, 140);
+
+  renderer.setViewport(0, 0, innerWidth, innerHeight);
+}
+animate();
+
+// ── 响应式 ──
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>

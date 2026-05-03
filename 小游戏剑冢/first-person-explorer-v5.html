@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>剑冢 — Sword Graveyard v5</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { overflow: hidden; background: #000; font-family: 'Segoe UI', sans-serif; }
+  canvas { display: block; }
+
+  #crosshair {
+    position: fixed; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 4px; height: 4px; border-radius: 50%;
+    background: rgba(200,200,200,0.3);
+    pointer-events: none; z-index: 10;
+  }
+
+  #hud {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+    color: rgba(180,180,180,0.7); font-size: 13px; text-align: center;
+    background: rgba(0,0,0,0.4); padding: 8px 20px; border-radius: 6px;
+    pointer-events: none; z-index: 10;
+  }
+  #hud .key { display: inline-block; background: rgba(255,255,255,0.1);
+    padding: 1px 6px; border-radius: 3px; margin: 0 2px; font-size: 12px; }
+
+  #lock-screen {
+    position: fixed; inset: 0; z-index: 100;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    background: rgba(0,0,0,0.88); color: #b0b0b0;
+    cursor: pointer;
+  }
+  #lock-screen h1 {
+    font-size: 36px; margin-bottom: 8px; color: #d0d0d0;
+    font-weight: 300; letter-spacing: 12px;
+  }
+  #lock-screen p { font-size: 14px; opacity: 0.5; }
+  #lock-screen.hidden { display: none; }
+
+  #title-overlay {
+    position: fixed; top: 10%; left: 50%; transform: translateX(-50%);
+    color: rgba(200,200,200,0.6); font-size: 18px; letter-spacing: 6px;
+    pointer-events: none; z-index: 10;
+    opacity: 1; transition: opacity 3s ease-out;
+    font-weight: 300;
+  }
+  #title-overlay.fade { opacity: 0; }
+
+  /* 攻击提示 */
+  #attack-flash {
+    position: fixed; inset: 0;
+    background: radial-gradient(ellipse at center, rgba(100,150,255,0.08) 0%, transparent 70%);
+    pointer-events: none; z-index: 5;
+    opacity: 0; transition: opacity 0.1s;
+  }
+  #attack-flash.active { opacity: 1; transition: opacity 0.05s; }
+
+  /* 亮度调节面板 */
+  #brightness-panel {
+    position: fixed; bottom: 70px; right: 24px;
+    background: rgba(0,0,0,0.75); border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 8px; padding: 14px 18px; z-index: 200;
+    color: rgba(200,200,200,0.85); font-size: 12px;
+    min-width: 220px; pointer-events: auto;
+  }
+  #brightness-panel.collapsed .panel-body { display: none; }
+  #brightness-panel .panel-header {
+    display: flex; justify-content: space-between; align-items: center;
+    cursor: pointer; user-select: none; margin-bottom: 8px;
+  }
+  #brightness-panel.collapsed .panel-header { margin-bottom: 0; }
+  #brightness-panel .panel-header span { font-size: 13px; font-weight: 500; letter-spacing: 1px; }
+  #brightness-panel .panel-header .toggle-btn { font-size: 11px; opacity: 0.5; }
+  .slider-row { display: flex; align-items: center; margin: 6px 0; gap: 8px; }
+  .slider-row label { width: 60px; font-size: 11px; color: rgba(180,180,180,0.7); flex-shrink: 0; }
+  .slider-row input[type="range"] { flex: 1; height: 3px; accent-color: #667; cursor: pointer; }
+  .slider-row .val { width: 36px; text-align: right; font-family: monospace; font-size: 11px; color: rgba(200,200,200,0.6); }
+</style>
+</head>
+<body>
+
+<div id="lock-screen">
+  <h1>剑 冢</h1>
+  <p>点击进入 — WASD 移动 / 鼠标视角 / 左键攻击</p>
+</div>
+
+<div id="crosshair"></div>
+<div id="attack-flash"></div>
+<div id="title-overlay">万 剑 归 墟</div>
+<div id="hud">
+  <span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span> 移动 &nbsp;|&nbsp;
+  <span class="key">鼠标</span> 视角 &nbsp;|&nbsp;
+  <span class="key">左键</span> 攻击 &nbsp;|&nbsp;
+  <span class="key">ESC</span> 释放
+</div>
+
+<div id="brightness-panel">
+  <div class="panel-header" onclick="togglePanel()">
+    <span>☀ 亮度调节</span>
+    <span class="toggle-btn" id="toggle-label">收起 ▾</span>
+  </div>
+  <div class="panel-body">
+    <div class="slider-row">
+      <label>曝光</label>
+      <input type="range" id="sl-exposure" min="0.2" max="2.0" step="0.05" value="0.75">
+      <span class="val" id="v-exposure">0.75</span>
+    </div>
+    <div class="slider-row">
+      <label>环境光</label>
+      <input type="range" id="sl-ambient" min="0.0" max="1.5" step="0.05" value="0.40">
+      <span class="val" id="v-ambient">0.40</span>
+    </div>
+    <div class="slider-row">
+      <label>主灯</label>
+      <input type="range" id="sl-dirlight" min="0.0" max="2.5" step="0.05" value="1.00">
+      <span class="val" id="v-dirlight">1.00</span>
+    </div>
+    <div class="slider-row">
+      <label>雾浓度</label>
+      <input type="range" id="sl-fog" min="0.005" max="0.06" step="0.001" value="0.025">
+      <span class="val" id="v-fog">0.025</span>
+    </div>
+  </div>
+</div>
+
+<script>
+function togglePanel() {
+  const p = document.getElementById('brightness-panel');
+  const l = document.getElementById('toggle-label');
+  p.classList.toggle('collapsed');
+  l.textContent = p.classList.contains('collapsed') ? '展开 ▸' : '收起 ▾';
+}
+</script>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.164.1/build/three.module.js"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+/* ═══════════════════════════════════════════
+   1. 渲染器 / 场景
+   ═══════════════════════════════════════════ */
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.75;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0a0a0f);
+scene.fog = new THREE.FogExp2(0x0a0a0f, 0.025);
+
+// 第三人称相机
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 200);
+
+/* ═══════════════════════════════════════════
+   2. 灯光
+   ═══════════════════════════════════════════ */
+const ambientLight = new THREE.AmbientLight(0x1a1a2a, 0.40);
+scene.add(ambientLight);
+
+const dirLight = new THREE.DirectionalLight(0xb0c0d0, 1.0);
+dirLight.position.set(5, 30, -10);
+dirLight.castShadow = true;
+dirLight.shadow.mapSize.set(2048, 2048);
+dirLight.shadow.camera.near = 0.5;
+dirLight.shadow.camera.far = 80;
+const sc = 40;
+dirLight.shadow.camera.left = -sc; dirLight.shadow.camera.right = sc;
+dirLight.shadow.camera.top = sc; dirLight.shadow.camera.bottom = -sc;
+dirLight.shadow.bias = -0.002;
+scene.add(dirLight);
+scene.add(new THREE.HemisphereLight(0x222233, 0x1a1008, 0.25));
+
+/* ═══════════════════════════════════════════
+   2b. 亮度滑块
+   ═══════════════════════════════════════════ */
+const sliders = {
+  exposure: { el: document.getElementById('sl-exposure'), val: document.getElementById('v-exposure') },
+  ambient:  { el: document.getElementById('sl-ambient'),  val: document.getElementById('v-ambient') },
+  dirlight: { el: document.getElementById('sl-dirlight'), val: document.getElementById('v-dirlight') },
+  fog:      { el: document.getElementById('sl-fog'),      val: document.getElementById('v-fog') },
+};
+function onSliderChange() {
+  const exp = parseFloat(sliders.exposure.el.value);
+  const amb = parseFloat(sliders.ambient.el.value);
+  const dir = parseFloat(sliders.dirlight.el.value);
+  const fog = parseFloat(sliders.fog.el.value);
+  renderer.toneMappingExposure = exp;
+  ambientLight.intensity = amb;
+  dirLight.intensity = dir;
+  scene.fog.density = fog;
+  sliders.exposure.val.textContent = exp.toFixed(2);
+  sliders.ambient.val.textContent  = amb.toFixed(2);
+  sliders.dirlight.val.textContent = dir.toFixed(2);
+  sliders.fog.val.textContent      = fog.toFixed(3);
+}
+Object.values(sliders).forEach(s => s.el.addEventListener('input', onSliderChange));
+
+/* ═══════════════════════════════════════════
+   3. 材质
+   ═══════════════════════════════════════════ */
+const bladeMat = new THREE.MeshStandardMaterial({ color: 0x3a3a42, roughness: 0.55, metalness: 0.7 });
+const bladeRustMat = new THREE.MeshStandardMaterial({ color: 0x2a2520, roughness: 0.85, metalness: 0.5 });
+const hiltMat = new THREE.MeshStandardMaterial({ color: 0x2a2018, roughness: 0.9, metalness: 0.3 });
+const stoneMat = new THREE.MeshStandardMaterial({ color: 0x2a2a30, roughness: 0.92, metalness: 0.05 });
+const stoneDarkMat = new THREE.MeshStandardMaterial({ color: 0x1a1a20, roughness: 0.95, metalness: 0.05 });
+const groundMat = new THREE.MeshStandardMaterial({ color: 0x151518, roughness: 0.95, metalness: 0.0 });
+
+// 角色材质
+const skinMat = new THREE.MeshStandardMaterial({ color: 0x8a7060, roughness: 0.7, metalness: 0.1 });
+const clothMat = new THREE.MeshStandardMaterial({ color: 0x1a1a22, roughness: 0.8, metalness: 0.05 });
+const clothDarkMat = new THREE.MeshStandardMaterial({ color: 0x111118, roughness: 0.85, metalness: 0.05 });
+const katanaBladeMat = new THREE.MeshStandardMaterial({ color: 0xc0c8d0, roughness: 0.15, metalness: 0.95, emissive: 0x223344, emissiveIntensity: 0.15 });
+const katanaHiltMat = new THREE.MeshStandardMaterial({ color: 0x1a0a05, roughness: 0.95, metalness: 0.2 });
+
+/* ═══════════════════════════════════════════
+   4. 地面
+   ═══════════════════════════════════════════ */
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120, 50, 50), groundMat);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+const gPos = ground.geometry.attributes.position;
+for (let i = 0; i < gPos.count; i++) {
+  const x = gPos.getX(i), y = gPos.getY(i);
+  gPos.setZ(i, (Math.sin(x * 0.3) * Math.cos(y * 0.2) * 0.4) + (Math.random() - 0.5) * 0.2);
+}
+ground.geometry.computeVertexNormals();
+scene.add(ground);
+
+/* ═══════════════════════════════════════════
+   5. 场景物件（剑 / 石碑 / 碎石 / 祭坛）
+   ═══════════════════════════════════════════ */
+const obstacles = [];
+const deg = THREE.MathUtils.degToRad;
+const rng = (min, max) => min + Math.random() * (max - min);
+
+function createSword(length, bladeWidth, isRusted) {
+  const group = new THREE.Group();
+  const mat = isRusted ? bladeRustMat : bladeMat;
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(bladeWidth, length, bladeWidth * 0.2), mat);
+  blade.position.y = length / 2; blade.castShadow = true; blade.receiveShadow = true;
+  group.add(blade);
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(bladeWidth * 3, bladeWidth * 0.4, bladeWidth * 0.6), hiltMat);
+  guard.castShadow = true; group.add(guard);
+  const hilt = new THREE.Mesh(new THREE.CylinderGeometry(bladeWidth * 0.35, bladeWidth * 0.35, length * 0.22, 6), hiltMat);
+  hilt.position.y = -length * 0.11; hilt.castShadow = true; group.add(hilt);
+  return group;
+}
+
+// 剑 150 把
+for (let i = 0; i < 150; i++) {
+  const len = rng(1.0, 4.0), width = rng(0.05, 0.16);
+  const sword = createSword(len, width, Math.random() > 0.35);
+  const angle = Math.random() * Math.PI * 2;
+  const radius = Math.pow(Math.random(), 0.55) * 30;
+  sword.position.set(Math.cos(angle) * radius, -rng(0.2, 1.0), Math.sin(angle) * radius);
+  const roll = Math.random();
+  const tilt = roll < 0.10 ? rng(65, 85) : roll < 0.45 ? rng(25, 60) : rng(0, 22);
+  const tiltDir = Math.random() * Math.PI * 2;
+  sword.rotation.set(deg(tilt) * Math.cos(tiltDir), Math.random() * Math.PI * 2, deg(tilt) * Math.sin(tiltDir));
+  scene.add(sword);
+  if (radius < 18 && len > 2.0) {
+    sword.updateMatrixWorld(true);
+    obstacles.push(new THREE.Box3().setFromObject(sword).expandByScalar(0.1));
+  }
+}
+
+// 石碑
+const monoliths = [
+  { x:-10,z:-20,w:4,h:30,d:2.5,rx:-18,ry:20,rz:12 }, { x:9,z:-24,w:3,h:34,d:2,rx:-14,ry:-25,rz:-10 },
+  { x:-22,z:-16,w:3.5,h:26,d:2,rx:-25,ry:35,rz:15 }, { x:20,z:-18,w:2.5,h:24,d:3,rx:-20,ry:-15,rz:-18 },
+  { x:0,z:-28,w:5,h:38,d:3,rx:-8,ry:8,rz:5 }, { x:-26,z:-3,w:3,h:22,d:2,rx:-15,ry:50,rz:22 },
+  { x:24,z:-6,w:2.5,h:20,d:2.5,rx:-22,ry:-40,rz:-16 }, { x:-6,z:-36,w:6,h:42,d:3,rx:-6,ry:-8,rz:4 },
+  { x:15,z:-33,w:3.5,h:28,d:2,rx:-18,ry:15,rz:-12 }, { x:-15,z:-8,w:3,h:16,d:2,rx:-45,ry:25,rz:30 },
+  { x:12,z:3,w:2.5,h:14,d:2,rx:-55,ry:-20,rz:-25 }, { x:-3,z:-32,w:4,h:20,d:2.5,rx:-35,ry:0,rz:20 },
+];
+for (const m of monoliths) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(m.w, m.h, m.d), Math.random() > 0.5 ? stoneMat : stoneDarkMat);
+  mesh.position.set(m.x, m.h * 0.3, m.z);
+  mesh.rotation.set(deg(m.rx), deg(m.ry), deg(m.rz));
+  mesh.castShadow = true; mesh.receiveShadow = true; scene.add(mesh);
+  mesh.updateMatrixWorld(true);
+  obstacles.push(new THREE.Box3().setFromObject(mesh).expandByScalar(0.1));
+}
+
+// 碎石
+for (const r of [
+  { x:-4,z:-3,w:1.8,h:0.8,d:1.2,rx:8,ry:25,rz:-5 }, { x:5,z:-6,w:1.2,h:0.6,d:0.9,rx:-5,ry:-40,rz:12 },
+  { x:-7,z:2,w:2.0,h:0.5,d:1.5,rx:10,ry:60,rz:-8 }, { x:3,z:4,w:0.8,h:0.4,d:1.0,rx:-3,ry:10,rz:15 },
+  { x:-2,z:-8,w:1.5,h:0.7,d:1.0,rx:6,ry:-15,rz:-10 }, { x:8,z:-2,w:2.2,h:0.9,d:1.4,rx:-12,ry:35,rz:7 },
+]) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(r.w, r.h, r.d), stoneDarkMat);
+  mesh.position.set(r.x, r.h/2+0.1, r.z);
+  mesh.rotation.set(deg(r.rx), deg(r.ry), deg(r.rz));
+  mesh.castShadow = true; mesh.receiveShadow = true; scene.add(mesh);
+  mesh.updateMatrixWorld(true);
+  obstacles.push(new THREE.Box3().setFromObject(mesh).expandByScalar(0.05));
+}
+
+// 祭坛
+const GOAL_POS = new THREE.Vector3(0, 0, -12);
+const altar = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 3, 0.6, 24), stoneMat);
+altar.position.set(0, 0.3, -12); altar.receiveShadow = true; altar.castShadow = true;
+scene.add(altar); altar.updateMatrixWorld(true);
+obstacles.push(new THREE.Box3().setFromObject(altar).expandByScalar(0.05));
+
+const greatSword = createSword(5.5, 0.28, false);
+greatSword.position.set(0, 0.5, -12); scene.add(greatSword);
+const swordGlow = new THREE.PointLight(0x4466aa, 1.5, 8);
+swordGlow.position.set(0, 3, -12); scene.add(swordGlow);
+
+for (let i = 0; i < 10; i++) {
+  const a = (i/10)*Math.PI*2 + rng(-0.3,0.3), r = rng(1.6,2.8);
+  const s = createSword(rng(1.2,2.8), rng(0.05,0.12), Math.random()>0.3);
+  s.position.set(Math.cos(a)*r, rng(-0.4,-0.1), -12+Math.sin(a)*r);
+  const ot = rng(8,35);
+  s.rotation.set(deg(ot)*Math.cos(a)+deg(rng(-5,5)), a+rng(-0.5,0.5), deg(ot)*Math.sin(a)+deg(rng(-5,5)));
+  scene.add(s);
+}
+
+/* ═══════════════════════════════════════════
+   6. 灵魂粒子
+   ═══════════════════════════════════════════ */
+const PARTICLE_COUNT = 400;
+const particleGeo = new THREE.BufferGeometry();
+const pPos = new Float32Array(PARTICLE_COUNT * 3);
+const pVel = new Float32Array(PARTICLE_COUNT * 3);
+for (let i = 0; i < PARTICLE_COUNT; i++) {
+  pPos[i*3]=(Math.random()-0.5)*50; pPos[i*3+1]=Math.random()*8; pPos[i*3+2]=(Math.random()-0.5)*50;
+  pVel[i*3]=(Math.random()-0.5)*0.15; pVel[i*3+1]=0.05+Math.random()*0.2; pVel[i*3+2]=(Math.random()-0.5)*0.15;
+}
+particleGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+const particleMat = new THREE.PointsMaterial({
+  color: 0x8899bb, size: 0.06, transparent: true, opacity: 0.5,
+  sizeAttenuation: true, depthWrite: false, blending: THREE.AdditiveBlending
+});
+scene.add(new THREE.Points(particleGeo, particleMat));
+
+/* ═══════════════════════════════════════════
+   7. 角色系统 — 程序化武士
+   ═══════════════════════════════════════════ */
+const playerGroup = new THREE.Group();
+playerGroup.position.set(0, 0, 8);
+
+// ── 身体部件 ──
+// 躯干
+const torso = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.65, 0.28), clothMat);
+torso.position.y = 1.15; torso.castShadow = true;
+playerGroup.add(torso);
+
+// 头
+const head = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.28, 0.26), skinMat);
+head.position.y = 1.65; head.castShadow = true;
+playerGroup.add(head);
+
+// 头发（稍大的暗色盒子）
+const hair = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.18, 0.29), clothDarkMat);
+hair.position.y = 1.74; hair.castShadow = true;
+playerGroup.add(hair);
+
+// 腿
+const legGeo = new THREE.BoxGeometry(0.16, 0.55, 0.18);
+const leftLeg = new THREE.Mesh(legGeo, clothDarkMat);
+leftLeg.position.set(-0.12, 0.55, 0); leftLeg.castShadow = true;
+const rightLeg = new THREE.Mesh(legGeo, clothDarkMat);
+rightLeg.position.set(0.12, 0.55, 0); rightLeg.castShadow = true;
+playerGroup.add(leftLeg, rightLeg);
+
+// 左臂（不持武器）
+const armGeo = new THREE.BoxGeometry(0.12, 0.5, 0.14);
+
+const leftArmPivot = new THREE.Group();
+leftArmPivot.position.set(-0.35, 1.4, 0);
+const leftArm = new THREE.Mesh(armGeo, clothMat);
+leftArm.position.y = -0.25; leftArm.castShadow = true;
+leftArmPivot.add(leftArm);
+playerGroup.add(leftArmPivot);
+
+// 右臂（持武器）— 以肩膀为枢轴点旋转
+const rightArmPivot = new THREE.Group();
+rightArmPivot.position.set(0.35, 1.4, 0);
+const rightArm = new THREE.Mesh(armGeo, clothMat);
+rightArm.position.y = -0.25; rightArm.castShadow = true;
+rightArmPivot.add(rightArm);
+
+// 刀 — 挂在右手上
+const katanaGroup = new THREE.Group();
+// 刀身
+const katanaBlade = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.9, 0.01), katanaBladeMat);
+katanaBlade.position.y = 0.45; katanaBlade.castShadow = true;
+katanaGroup.add(katanaBlade);
+// 刀柄
+const katanaHilt = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.25, 6), katanaHiltMat);
+katanaHilt.position.y = -0.02; katanaHilt.castShadow = true;
+katanaGroup.add(katanaHilt);
+// 护手
+const katanaGuard = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.02, 0.06), katanaHiltMat);
+katanaGuard.position.y = 0.1;
+katanaGroup.add(katanaGuard);
+
+katanaGroup.position.set(0, -0.5, 0.05);
+rightArmPivot.add(katanaGroup);
+playerGroup.add(rightArmPivot);
+
+scene.add(playerGroup);
+
+/* ═══════════════════════════════════════════
+   8. 刀光拖尾（攻击特效）
+   ═══════════════════════════════════════════ */
+const TRAIL_LENGTH = 12;
+const trailGeo = new THREE.BufferGeometry();
+const trailPositions = new Float32Array(TRAIL_LENGTH * 2 * 3); // 每段两个顶点（刀尖+刀根）
+const trailAlphas = new Float32Array(TRAIL_LENGTH * 2);
+trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPositions, 3));
+trailGeo.setAttribute('alpha', new THREE.BufferAttribute(trailAlphas, 1));
+
+// 用 indices 构建三角面
+const trailIndices = [];
+for (let i = 0; i < TRAIL_LENGTH - 1; i++) {
+  const a = i * 2, b = i * 2 + 1, c = (i + 1) * 2, d = (i + 1) * 2 + 1;
+  trailIndices.push(a, c, b, b, c, d);
+}
+trailGeo.setIndex(trailIndices);
+
+const trailMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  blending: THREE.AdditiveBlending,
+  vertexShader: `
+    attribute float alpha;
+    varying float vAlpha;
+    void main() {
+      vAlpha = alpha;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    varying float vAlpha;
+    void main() {
+      gl_FragColor = vec4(0.5, 0.7, 1.0, vAlpha * 0.6);
+    }
+  `
+});
+const trailMesh = new THREE.Mesh(trailGeo, trailMat);
+scene.add(trailMesh);
+
+// 存储拖尾采样点
+const trailPoints = []; // { tip: Vector3, base: Vector3 }
+const tipLocal = new THREE.Vector3(0, 0.9, 0);   // 刀尖局部坐标
+const baseLocal = new THREE.Vector3(0, -0.02, 0); // 刀根局部坐标
+
+/* ═══════════════════════════════════════════
+   9. 攻击状态机
+   ═══════════════════════════════════════════ */
+const attackState = {
+  active: false,
+  time: 0,
+  duration: 0.4,      // 一次挥刀 0.4 秒
+  cooldown: 0.15,      // 冷却
+  lastEnd: -1,
+};
+
+const attackFlash = document.getElementById('attack-flash');
+
+function startAttack() {
+  const now = clock.elapsedTime;
+  if (attackState.active) return;
+  if (now - attackState.lastEnd < attackState.cooldown) return;
+  attackState.active = true;
+  attackState.time = 0;
+  trailPoints.length = 0;
+  attackFlash.classList.add('active');
+}
+
+function updateAttack(dt) {
+  if (!attackState.active) {
+    // 待机姿势：右臂自然下垂持刀
+    rightArmPivot.rotation.x = -0.3;
+    rightArmPivot.rotation.z = 0;
+    katanaGroup.rotation.x = 0.2;
+    return;
+  }
+
+  attackState.time += dt;
+  const t = attackState.time / attackState.duration; // 0→1
+
+  if (t >= 1) {
+    attackState.active = false;
+    attackState.lastEnd = clock.elapsedTime;
+    attackFlash.classList.remove('active');
+    // 归位
+    rightArmPivot.rotation.x = -0.3;
+    rightArmPivot.rotation.z = 0;
+    katanaGroup.rotation.x = 0.2;
+    return;
+  }
+
+  // 挥刀动画曲线：举刀 → 快速下劈 → 缓收
+  // 三阶段：0~0.25 举起, 0.25~0.6 下劈, 0.6~1.0 回收
+  let armRotX, armRotZ, katanaRotX;
+
+  if (t < 0.25) {
+    // 举刀：臂向后上方抬
+    const p = t / 0.25;
+    const ease = p * p;
+    armRotX = THREE.MathUtils.lerp(-0.3, -2.8, ease);
+    armRotZ = THREE.MathUtils.lerp(0, 0.3, ease);
+    katanaRotX = THREE.MathUtils.lerp(0.2, -0.5, ease);
+  } else if (t < 0.6) {
+    // 下劈：快速挥下
+    const p = (t - 0.25) / 0.35;
+    const ease = 1 - Math.pow(1 - p, 3); // easeOutCubic
+    armRotX = THREE.MathUtils.lerp(-2.8, 0.8, ease);
+    armRotZ = THREE.MathUtils.lerp(0.3, -0.15, ease);
+    katanaRotX = THREE.MathUtils.lerp(-0.5, 0.6, ease);
+  } else {
+    // 回收
+    const p = (t - 0.6) / 0.4;
+    const ease = p * p;
+    armRotX = THREE.MathUtils.lerp(0.8, -0.3, ease);
+    armRotZ = THREE.MathUtils.lerp(-0.15, 0, ease);
+    katanaRotX = THREE.MathUtils.lerp(0.6, 0.2, ease);
+  }
+
+  rightArmPivot.rotation.x = armRotX;
+  rightArmPivot.rotation.z = armRotZ;
+  katanaGroup.rotation.x = katanaRotX;
+
+  // 采样刀尖/刀根的世界坐标用于拖尾
+  katanaBlade.updateMatrixWorld(true);
+  const tip = tipLocal.clone().applyMatrix4(katanaBlade.matrixWorld);
+  const base = baseLocal.clone().applyMatrix4(katanaBlade.matrixWorld);
+  trailPoints.push({ tip: tip.clone(), base: base.clone() });
+  if (trailPoints.length > TRAIL_LENGTH) trailPoints.shift();
+}
+
+function updateTrail() {
+  const posAttr = trailGeo.attributes.position;
+  const alphaAttr = trailGeo.attributes.alpha;
+  const n = trailPoints.length;
+
+  for (let i = 0; i < TRAIL_LENGTH; i++) {
+    if (i < n) {
+      const pt = trailPoints[i];
+      const idx = i * 2;
+      posAttr.setXYZ(idx, pt.base.x, pt.base.y, pt.base.z);
+      posAttr.setXYZ(idx + 1, pt.tip.x, pt.tip.y, pt.tip.z);
+      const alpha = (i / n) * (attackState.active ? 1 : Math.max(0, 1 - (clock.elapsedTime - attackState.lastEnd) * 4));
+      alphaAttr.setX(idx, alpha);
+      alphaAttr.setX(idx + 1, alpha);
+    } else {
+      const idx = i * 2;
+      posAttr.setXYZ(idx, 0, -10, 0);
+      posAttr.setXYZ(idx + 1, 0, -10, 0);
+      alphaAttr.setX(idx, 0);
+      alphaAttr.setX(idx + 1, 0);
+    }
+  }
+  posAttr.needsUpdate = true;
+  alphaAttr.needsUpdate = true;
+}
+
+/* ═══════════════════════════════════════════
+   10. 第三人称控制器
+   ═══════════════════════════════════════════ */
+let yaw = 0;     // 水平旋转
+let pitch = 0.3; // 俯仰（正=俯视）
+const CAM_DIST = 4.5;
+const CAM_HEIGHT = 2.2;
+const MOVE_SPEED = 4;
+const MOUSE_SENS = 0.002;
+const keys = {};
+let locked = false;
+
+const lockScreen = document.getElementById('lock-screen');
+const titleOverlay = document.getElementById('title-overlay');
+const brightnessPanel = document.getElementById('brightness-panel');
+
+function tryLock() { if (!locked) renderer.domElement.requestPointerLock(); }
+renderer.domElement.addEventListener('click', tryLock);
+lockScreen.addEventListener('click', tryLock);
+
+document.addEventListener('pointerlockchange', () => {
+  locked = !!document.pointerLockElement;
+  lockScreen.classList.toggle('hidden', locked);
+  if (locked) setTimeout(() => titleOverlay.classList.add('fade'), 2000);
+});
+
+document.addEventListener('mousemove', e => {
+  if (!locked) return;
+  yaw -= e.movementX * MOUSE_SENS;
+  pitch += e.movementY * MOUSE_SENS;
+  pitch = THREE.MathUtils.clamp(pitch, -0.5, 1.2);
+});
+
+document.addEventListener('mousedown', e => {
+  if (!locked) return;
+  if (e.button === 0) startAttack();
+});
+
+document.addEventListener('keydown', e => keys[e.code] = true);
+document.addEventListener('keyup',   e => keys[e.code] = false);
+
+const moveDir = new THREE.Vector3();
+const playerBox = new THREE.Box3();
+const PLAYER_SIZE = new THREE.Vector3(0.5, 1.7, 0.5);
+
+function movePlayer(dt) {
+  moveDir.set(0, 0, 0);
+  if (keys['KeyW'] || keys['ArrowUp'])    moveDir.z -= 1;
+  if (keys['KeyS'] || keys['ArrowDown'])  moveDir.z += 1;
+  if (keys['KeyA'] || keys['ArrowLeft'])  moveDir.x -= 1;
+  if (keys['KeyD'] || keys['ArrowRight']) moveDir.x += 1;
+
+  const isMoving = moveDir.lengthSq() > 0;
+
+  if (isMoving) {
+    moveDir.normalize().multiplyScalar(MOVE_SPEED * dt);
+    moveDir.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+
+    const pos = playerGroup.position;
+    for (const axis of ['x', 'z']) {
+      const old = pos[axis];
+      pos[axis] += moveDir[axis];
+      playerBox.setFromCenterAndSize(
+        new THREE.Vector3(pos.x, pos.y + 0.85, pos.z), PLAYER_SIZE
+      );
+      if (obstacles.some(ob => ob.intersectsBox(playerBox))) pos[axis] = old;
+    }
+    pos.x = THREE.MathUtils.clamp(pos.x, -50, 50);
+    pos.z = THREE.MathUtils.clamp(pos.z, -50, 50);
+
+    // 角色朝向移动方向
+    const targetYaw = Math.atan2(moveDir.x, -moveDir.z);
+    playerGroup.rotation.y = targetYaw;
+  }
+
+  // 走路摆腿动画
+  if (isMoving) {
+    const walkT = clock.elapsedTime * 8;
+    leftLeg.rotation.x = Math.sin(walkT) * 0.5;
+    rightLeg.rotation.x = Math.sin(walkT + Math.PI) * 0.5;
+    leftArmPivot.rotation.x = Math.sin(walkT + Math.PI) * 0.3 - 0.1;
+    // 躯干微微前后晃动
+    torso.rotation.x = Math.sin(walkT * 2) * 0.02;
+  } else {
+    leftLeg.rotation.x *= 0.85;
+    rightLeg.rotation.x *= 0.85;
+    leftArmPivot.rotation.x = leftArmPivot.rotation.x * 0.85 - 0.05 * 0.15;
+    torso.rotation.x *= 0.9;
+  }
+
+  // 相机跟随
+  const camTarget = playerGroup.position.clone().add(new THREE.Vector3(0, 1.4, 0));
+  const camOffset = new THREE.Vector3(
+    Math.sin(yaw) * CAM_DIST * Math.cos(pitch),
+    CAM_HEIGHT + Math.sin(pitch) * CAM_DIST * 0.5,
+    Math.cos(yaw) * CAM_DIST * Math.cos(pitch)
+  );
+  camera.position.copy(camTarget).add(camOffset);
+  camera.lookAt(camTarget);
+}
+
+/* ═══════════════════════════════════════════
+   11. 动画循环
+   ═══════════════════════════════════════════ */
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.1);
+  const t = clock.elapsedTime;
+
+  movePlayer(dt);
+  updateAttack(dt);
+  updateTrail();
+
+  // 粒子
+  const posArr = particleGeo.attributes.position.array;
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    posArr[i*3] += pVel[i*3]*dt; posArr[i*3+1] += pVel[i*3+1]*dt; posArr[i*3+2] += pVel[i*3+2]*dt;
+    pVel[i*3] += (Math.random()-0.5)*0.01; pVel[i*3+2] += (Math.random()-0.5)*0.01;
+    if (posArr[i*3+1] > 10) { posArr[i*3+1]=0; posArr[i*3]=(Math.random()-0.5)*50; posArr[i*3+2]=(Math.random()-0.5)*50; }
+  }
+  particleGeo.attributes.position.needsUpdate = true;
+  particleMat.opacity = 0.35 + Math.sin(t * 0.5) * 0.15;
+
+  swordGlow.intensity = 1.2 + Math.sin(t * 1.5) * 0.6;
+  swordGlow.color.setHSL(0.6, 0.3, 0.35 + Math.sin(t * 0.8) * 0.1);
+
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>

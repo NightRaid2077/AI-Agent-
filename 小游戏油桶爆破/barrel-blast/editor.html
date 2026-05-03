@@ -1,0 +1,895 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🔧 油桶爆破 - 关卡编辑器</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a1a;
+            font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+            color: #fff;
+            display: flex;
+            height: 100vh;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        /* ===== Left: Canvas ===== */
+        #canvas-area {
+            flex: 1;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .editor-topbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 16px;
+            background: linear-gradient(180deg, rgba(0,0,0,0.6), transparent);
+            z-index: 10;
+        }
+        .editor-topbar .title { font-size: 18px; font-weight: bold; color: #ff9f43; }
+        .editor-topbar .coords { font-size: 13px; color: #888; font-family: monospace; }
+
+        canvas {
+            flex: 1;
+            display: block;
+            cursor: crosshair;
+        }
+
+        .toolbar {
+            display: flex;
+            gap: 6px;
+            padding: 8px 16px;
+            background: rgba(0,0,0,0.5);
+        }
+        .tb-btn {
+            padding: 8px 14px;
+            border: 2px solid rgba(255,255,255,0.12);
+            border-radius: 10px;
+            background: rgba(255,255,255,0.06);
+            color: #ccc;
+            cursor: pointer;
+            font-size: 13px;
+            transition: all 0.15s;
+        }
+        .tb-btn:hover { background: rgba(255,255,255,0.12); }
+        .tb-btn.active { border-color: #ff9f43; color: #ff9f43; background: rgba(255,159,67,0.12); }
+        .tb-btn .ico { font-size: 18px; margin-right: 4px; }
+
+        /* ===== Right: Sidebar ===== */
+        #sidebar {
+            width: 290px;
+            background: linear-gradient(180deg, #1a1a3e, #0d0d2b);
+            border-left: 1px solid rgba(255,255,255,0.08);
+            overflow-y: auto;
+            padding: 14px;
+        }
+
+        #sidebar h3 {
+            color: #ff9f43;
+            font-size: 14px;
+            margin: 14px 0 8px;
+            padding-bottom: 5px;
+            border-bottom: 1px solid rgba(255,255,255,0.08);
+        }
+        #sidebar h3:first-child { margin-top: 0; }
+
+        .field { margin-bottom: 8px; }
+        .field label { display: block; font-size: 11px; color: #888; margin-bottom: 2px; }
+        .field input, .field select {
+            width: 100%;
+            padding: 5px 8px;
+            background: rgba(255,255,255,0.06);
+            border: 1px solid rgba(255,255,255,0.12);
+            border-radius: 6px;
+            color: #fff;
+            font-size: 13px;
+        }
+        .field input:focus, .field select:focus { outline: none; border-color: #ff9f43; }
+
+        .field-row { display: flex; gap: 8px; }
+        .field-row .field { flex: 1; }
+
+        .chk-row {
+            display: flex; align-items: center; gap: 8px;
+            font-size: 13px; color: #ccc; margin: 6px 0;
+        }
+        .chk-row input[type=checkbox] { accent-color: #ff9f43; width: 16px; height: 16px; }
+
+        .action-btn {
+            width: 100%;
+            padding: 10px;
+            border-radius: 10px;
+            border: none;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: bold;
+            margin-bottom: 6px;
+            transition: all 0.15s;
+        }
+        .action-btn:hover { filter: brightness(1.1); transform: translateY(-1px); }
+        .action-btn.orange { background: linear-gradient(135deg,#ff6b35,#ff9f43); color: #fff; }
+        .action-btn.green { background: linear-gradient(135deg,#2ed573,#7bed9f); color: #000; }
+        .action-btn.blue { background: linear-gradient(135deg,#3498db,#74b9ff); color: #fff; }
+        .action-btn.gray { background: rgba(255,255,255,0.1); color: #fff; border: 1px solid rgba(255,255,255,0.15); }
+        .action-btn.red { background: linear-gradient(135deg,#e74c3c,#ff6b81); color: #fff; }
+
+        .item-list {
+            max-height: 140px;
+            overflow-y: auto;
+            margin-bottom: 6px;
+        }
+        .item-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 4px 8px;
+            margin-bottom: 2px;
+            background: rgba(255,255,255,0.04);
+            border-radius: 5px;
+            font-size: 12px;
+            color: #aaa;
+            cursor: pointer;
+        }
+        .item-row:hover { background: rgba(255,255,255,0.08); }
+        .item-row.sel { background: rgba(255,159,67,0.15); border: 1px solid rgba(255,159,67,0.3); color: #ff9f43; }
+        .item-row .del-btn {
+            background: rgba(255,60,60,0.25); border: none; color: #ff6b81;
+            border-radius: 4px; padding: 2px 6px; cursor: pointer; font-size: 11px;
+        }
+
+        .hint { font-size: 11px; color: #555; line-height: 1.5; margin-top: 8px; }
+
+        /* JSON Modal */
+        .modal-bg {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.8);
+            z-index: 1000;
+            align-items: center;
+            justify-content: center;
+        }
+        .modal-bg.show { display: flex; }
+        .modal-box {
+            background: #1a1a3e;
+            border: 1px solid rgba(255,255,255,0.12);
+            border-radius: 16px;
+            padding: 20px;
+            width: 620px;
+            max-height: 80vh;
+        }
+        .modal-box h3 { color: #ff9f43; margin-bottom: 10px; }
+        .modal-box textarea {
+            width: 100%; height: 280px;
+            background: #0a0a2e;
+            border: 1px solid rgba(255,255,255,0.12);
+            border-radius: 8px;
+            color: #ddd;
+            font-family: Consolas, monospace;
+            font-size: 12px;
+            padding: 10px;
+            resize: vertical;
+        }
+        .modal-box textarea:focus { outline: none; border-color: #ff9f43; }
+        .modal-btns { display: flex; gap: 8px; margin-top: 10px; justify-content: flex-end; }
+    </style>
+</head>
+<body>
+    <div id="canvas-area">
+        <div class="editor-topbar">
+            <div class="title">🔧 关卡编辑器</div>
+            <div class="coords" id="coordsDisplay">X: 0  Y: 0</div>
+            <div style="display:flex;gap:6px;">
+                <button class="tb-btn" onclick="window.location.href='index.html'">← 返回游戏</button>
+            </div>
+        </div>
+        <canvas id="editorCanvas"></canvas>
+        <div class="toolbar" id="toolbar">
+            <button class="tb-btn active" data-tool="select" onclick="setTool('select')"><span class="ico">🖱️</span>选择</button>
+            <button class="tb-btn" data-tool="ball" onclick="setTool('ball')"><span class="ico">🟠</span>小球</button>
+            <button class="tb-btn" data-tool="barrel" onclick="setTool('barrel')"><span class="ico">🛢️</span>油桶</button>
+            <button class="tb-btn" data-tool="wall" onclick="setTool('wall')"><span class="ico">🧱</span>墙壁</button>
+            <button class="tb-btn" data-tool="goal" onclick="setTool('goal')"><span class="ico">🥅</span>球门</button>
+            <button class="tb-btn" data-tool="eraser" onclick="setTool('eraser')"><span class="ico">🗑️</span>橡皮擦</button>
+        </div>
+    </div>
+
+    <div id="sidebar">
+        <h3>📝 关卡信息</h3>
+        <div class="field">
+            <label>关卡名称</label>
+            <input type="text" id="levelName" value="我的关卡" oninput="markDirty()">
+        </div>
+        <div class="field">
+            <label>关卡描述</label>
+            <input type="text" id="levelDesc" value="自定义关卡" oninput="markDirty()">
+        </div>
+        <div class="chk-row">
+            <input type="checkbox" id="chainReaction" onchange="markDirty()">
+            <label for="chainReaction">启用连锁反应（油桶间互相引爆）</label>
+        </div>
+
+        <h3>🟠 小球</h3>
+        <div class="field-row">
+            <div class="field"><label>X</label><input type="number" id="ballX" value="200" onchange="updateBallFromInput()"></div>
+            <div class="field"><label>Y</label><input type="number" id="ballY" value="470" onchange="updateBallFromInput()"></div>
+        </div>
+
+        <h3>🥅 球门</h3>
+        <div class="field-row">
+            <div class="field"><label>X</label><input type="number" id="goalX" value="900" onchange="updateGoalFromInput()"></div>
+            <div class="field"><label>Y</label><input type="number" id="goalY" value="440" onchange="updateGoalFromInput()"></div>
+        </div>
+        <div class="field-row">
+            <div class="field"><label>宽</label><input type="number" id="goalW" value="80" onchange="updateGoalFromInput()"></div>
+            <div class="field"><label>高</label><input type="number" id="goalH" value="120" onchange="updateGoalFromInput()"></div>
+        </div>
+
+        <h3>🛢️ 油桶 <span id="barrelCount" style="color:#888;font-weight:normal;">(0)</span></h3>
+        <div class="item-list" id="barrelList"></div>
+
+        <h3>🧱 墙壁 <span id="wallCount" style="color:#888;font-weight:normal;">(0)</span></h3>
+        <div class="item-list" id="wallList"></div>
+        <div id="wallProps" style="display:none;">
+            <div class="field-row">
+                <div class="field"><label>X</label><input type="number" id="wpX" onchange="updateWallFromInput()"></div>
+                <div class="field"><label>Y</label><input type="number" id="wpY" onchange="updateWallFromInput()"></div>
+            </div>
+            <div class="field-row">
+                <div class="field"><label>宽</label><input type="number" id="wpW" onchange="updateWallFromInput()"></div>
+                <div class="field"><label>高</label><input type="number" id="wpH" onchange="updateWallFromInput()"></div>
+            </div>
+        </div>
+
+        <h3>⚡ 操作</h3>
+        <button class="action-btn green" onclick="testPlay()">▶ 试玩关卡</button>
+        <button class="action-btn blue" onclick="exportJSON()">📋 导出 JSON</button>
+        <button class="action-btn blue" onclick="importJSON()">📥 导入 JSON</button>
+        <button class="action-btn orange" onclick="saveToGame()">💾 保存到游戏</button>
+        <button class="action-btn red" onclick="clearAll()">🗑️ 清空画布</button>
+        <button class="action-btn gray" onclick="loadBuiltinLevel()">📂 加载内置关卡</button>
+
+        <div class="hint">
+            提示：<br>
+            · 选择工具后在画布上点击放置<br>
+            · 选择模式下可拖拽移动物体<br>
+            · 墙壁：点击起点后拖拽到终点<br>
+            · Delete 键删除选中物体<br>
+            · Ctrl+Z 撤销上一步操作
+        </div>
+    </div>
+
+    <!-- JSON Modal -->
+    <div class="modal-bg" id="jsonModal">
+        <div class="modal-box">
+            <h3 id="jsonModalTitle">导出 JSON</h3>
+            <textarea id="jsonTextarea"></textarea>
+            <div class="modal-btns">
+                <button class="action-btn gray" style="width:auto;padding:8px 20px;" onclick="closeJsonModal()">关闭</button>
+                <button class="action-btn blue" style="width:auto;padding:8px 20px;" id="jsonCopyBtn" onclick="copyJson()">复制</button>
+                <button class="action-btn green" style="width:auto;padding:8px 20px;display:none;" id="jsonImportBtn" onclick="doImport()">导入</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Builtin level select modal -->
+    <div class="modal-bg" id="builtinModal">
+        <div class="modal-box">
+            <h3>选择内置关卡作为模板</h3>
+            <div id="builtinList" style="max-height:400px;overflow-y:auto;"></div>
+            <div class="modal-btns">
+                <button class="action-btn gray" style="width:auto;padding:8px 20px;" onclick="document.getElementById('builtinModal').classList.remove('show')">取消</button>
+            </div>
+        </div>
+    </div>
+
+<script>
+// ============================================================
+//  Editor State
+// ============================================================
+const canvas = document.getElementById('editorCanvas');
+const ctx = canvas.getContext('2d');
+const DESIGN_W = 1200, DESIGN_H = 600;
+
+let currentTool = 'select';
+let editorData = {
+    ball: { x: 200, y: 470 },
+    goal: { x: 900, y: 440, w: 80, h: 120 },
+    barrels: [],
+    walls: [],
+    chainReaction: false,
+    name: '我的关卡',
+    description: '自定义关卡'
+};
+
+let selected = null; // { type: 'barrel'|'wall'|'ball'|'goal', index: number }
+let dragging = false;
+let dragOffset = { x: 0, y: 0 };
+let wallDrawStart = null; // for wall drawing
+let undoStack = [];
+let dirty = false;
+
+// ============================================================
+//  Canvas resize
+// ============================================================
+function resizeCanvas() {
+    const area = document.getElementById('canvas-area');
+    canvas.width = area.clientWidth;
+    canvas.height = area.clientHeight - 90; // topbar + toolbar
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+function getScale() {
+    return Math.min(canvas.width / DESIGN_W, canvas.height / DESIGN_H);
+}
+function getOffset() {
+    const s = getScale();
+    return { x: (canvas.width - DESIGN_W * s) / 2, y: (canvas.height - DESIGN_H * s) / 2 };
+}
+function toScreen(x, y) {
+    const s = getScale(), o = getOffset();
+    return { x: x * s + o.x, y: y * s + o.y };
+}
+function toWorld(sx, sy) {
+    const s = getScale(), o = getOffset();
+    return { x: (sx - o.x) / s, y: (sy - o.y) / s };
+}
+
+// ============================================================
+//  Tool selection
+// ============================================================
+window.setTool = function(tool) {
+    currentTool = tool;
+    document.querySelectorAll('#toolbar .tb-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.tool === tool);
+    });
+    canvas.style.cursor = tool === 'select' ? 'default' : tool === 'eraser' ? 'not-allowed' : 'crosshair';
+    if (tool !== 'select') { selected = null; updateSidebar(); }
+};
+
+// ============================================================
+//  Undo
+// ============================================================
+function pushUndo() {
+    undoStack.push(JSON.stringify(editorData));
+    if (undoStack.length > 50) undoStack.shift();
+}
+function undo() {
+    if (undoStack.length === 0) return;
+    editorData = JSON.parse(undoStack.pop());
+    selected = null;
+    syncInputs();
+    updateSidebar();
+}
+document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey && e.key === 'z') { e.preventDefault(); undo(); }
+    if (e.key === 'Delete' && selected) { deleteSelected(); }
+});
+
+function markDirty() { dirty = true; }
+
+// ============================================================
+//  Hit-testing
+// ============================================================
+function hitTest(wx, wy) {
+    // Ball
+    const bd = Math.sqrt((wx - editorData.ball.x)**2 + (wy - editorData.ball.y)**2);
+    if (bd < 20) return { type: 'ball', index: 0 };
+
+    // Goal
+    const g = editorData.goal;
+    if (wx > g.x - g.w/2 - 10 && wx < g.x + g.w/2 + 10 && wy > g.y - g.h/2 - 10 && wy < g.y + g.h/2 + 10)
+        return { type: 'goal', index: 0 };
+
+    // Barrels (reverse order for top-most)
+    for (let i = editorData.barrels.length - 1; i >= 0; i--) {
+        const b = editorData.barrels[i];
+        if (Math.abs(wx - b.x) < 22 && Math.abs(wy - b.y) < 28) return { type: 'barrel', index: i };
+    }
+
+    // Walls
+    for (let i = editorData.walls.length - 1; i >= 0; i--) {
+        const w = editorData.walls[i];
+        if (wx >= w.x - 5 && wx <= w.x + w.w + 5 && wy >= w.y - 5 && wy <= w.y + w.h + 5)
+            return { type: 'wall', index: i };
+    }
+
+    return null;
+}
+
+// ============================================================
+//  Input handlers
+// ============================================================
+canvas.addEventListener('mousedown', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const world = toWorld(e.clientX - rect.left, e.clientY - rect.top);
+    const wx = Math.round(world.x), wy = Math.round(world.y);
+
+    if (wx < 0 || wx > DESIGN_W || wy < 0 || wy > DESIGN_H) return;
+
+    if (currentTool === 'select') {
+        const hit = hitTest(wx, wy);
+        if (hit) {
+            selected = hit;
+            dragging = true;
+            const obj = getSelectedObj();
+            dragOffset = { x: wx - obj.x, y: wy - obj.y };
+            pushUndo();
+        } else {
+            selected = null;
+        }
+        updateSidebar();
+    } else if (currentTool === 'ball') {
+        pushUndo();
+        editorData.ball = { x: wx, y: wy };
+        syncInputs();
+    } else if (currentTool === 'barrel') {
+        pushUndo();
+        editorData.barrels.push({ x: wx, y: wy });
+        updateSidebar();
+    } else if (currentTool === 'wall') {
+        wallDrawStart = { x: wx, y: wy };
+    } else if (currentTool === 'goal') {
+        pushUndo();
+        editorData.goal.x = wx;
+        editorData.goal.y = wy;
+        syncInputs();
+    } else if (currentTool === 'eraser') {
+        const hit = hitTest(wx, wy);
+        if (hit) {
+            pushUndo();
+            if (hit.type === 'barrel') editorData.barrels.splice(hit.index, 1);
+            else if (hit.type === 'wall') editorData.walls.splice(hit.index, 1);
+            selected = null;
+            updateSidebar();
+        }
+    }
+});
+
+canvas.addEventListener('mousemove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const world = toWorld(e.clientX - rect.left, e.clientY - rect.top);
+    const wx = Math.round(world.x), wy = Math.round(world.y);
+
+    document.getElementById('coordsDisplay').textContent = `X: ${wx}  Y: ${wy}`;
+
+    if (dragging && selected) {
+        const obj = getSelectedObj();
+        obj.x = Math.round(Math.max(0, Math.min(DESIGN_W, wx - dragOffset.x)));
+        obj.y = Math.round(Math.max(0, Math.min(DESIGN_H, wy - dragOffset.y)));
+        syncInputs();
+    }
+});
+
+canvas.addEventListener('mouseup', (e) => {
+    if (currentTool === 'wall' && wallDrawStart) {
+        const rect = canvas.getBoundingClientRect();
+        const world = toWorld(e.clientX - rect.left, e.clientY - rect.top);
+        const ex = Math.round(world.x), ey = Math.round(world.y);
+        const x = Math.min(wallDrawStart.x, ex);
+        const y = Math.min(wallDrawStart.y, ey);
+        const w = Math.max(20, Math.abs(ex - wallDrawStart.x));
+        const h = Math.max(10, Math.abs(ey - wallDrawStart.y));
+        pushUndo();
+        editorData.walls.push({ x, y, w, h });
+        wallDrawStart = null;
+        updateSidebar();
+    }
+    dragging = false;
+});
+
+// ============================================================
+//  Get selected object ref
+// ============================================================
+function getSelectedObj() {
+    if (!selected) return null;
+    if (selected.type === 'ball') return editorData.ball;
+    if (selected.type === 'goal') return editorData.goal;
+    if (selected.type === 'barrel') return editorData.barrels[selected.index];
+    if (selected.type === 'wall') return editorData.walls[selected.index];
+    return null;
+}
+
+function deleteSelected() {
+    if (!selected) return;
+    pushUndo();
+    if (selected.type === 'barrel') editorData.barrels.splice(selected.index, 1);
+    else if (selected.type === 'wall') editorData.walls.splice(selected.index, 1);
+    selected = null;
+    updateSidebar();
+}
+
+// ============================================================
+//  Sidebar updates
+// ============================================================
+function syncInputs() {
+    document.getElementById('ballX').value = editorData.ball.x;
+    document.getElementById('ballY').value = editorData.ball.y;
+    document.getElementById('goalX').value = editorData.goal.x;
+    document.getElementById('goalY').value = editorData.goal.y;
+    document.getElementById('goalW').value = editorData.goal.w;
+    document.getElementById('goalH').value = editorData.goal.h;
+    document.getElementById('levelName').value = editorData.name;
+    document.getElementById('levelDesc').value = editorData.description;
+    document.getElementById('chainReaction').checked = editorData.chainReaction;
+    if (selected && selected.type === 'wall') {
+        const w = editorData.walls[selected.index];
+        if (w) {
+            document.getElementById('wpX').value = w.x;
+            document.getElementById('wpY').value = w.y;
+            document.getElementById('wpW').value = w.w;
+            document.getElementById('wpH').value = w.h;
+        }
+    }
+}
+
+function updateSidebar() {
+    // Barrels
+    const bl = document.getElementById('barrelList');
+    bl.innerHTML = editorData.barrels.map((b, i) =>
+        `<div class="item-row ${selected?.type==='barrel'&&selected.index===i?'sel':''}" onclick="selectItem('barrel',${i})">
+            🛢️ #${i+1} (${b.x}, ${b.y})
+            <button class="del-btn" onclick="event.stopPropagation();pushUndo();editorData.barrels.splice(${i},1);selected=null;updateSidebar();">✕</button>
+        </div>`
+    ).join('');
+    document.getElementById('barrelCount').textContent = `(${editorData.barrels.length})`;
+
+    // Walls
+    const wl = document.getElementById('wallList');
+    wl.innerHTML = editorData.walls.map((w, i) =>
+        `<div class="item-row ${selected?.type==='wall'&&selected.index===i?'sel':''}" onclick="selectItem('wall',${i})">
+            🧱 #${i+1} (${w.x},${w.y}) ${w.w}×${w.h}
+            <button class="del-btn" onclick="event.stopPropagation();pushUndo();editorData.walls.splice(${i},1);selected=null;updateSidebar();">✕</button>
+        </div>`
+    ).join('');
+    document.getElementById('wallCount').textContent = `(${editorData.walls.length})`;
+
+    // Wall props
+    document.getElementById('wallProps').style.display = (selected?.type === 'wall') ? 'block' : 'none';
+    if (selected?.type === 'wall') {
+        const w = editorData.walls[selected.index];
+        if (w) {
+            document.getElementById('wpX').value = w.x;
+            document.getElementById('wpY').value = w.y;
+            document.getElementById('wpW').value = w.w;
+            document.getElementById('wpH').value = w.h;
+        }
+    }
+}
+
+window.selectItem = function(type, index) {
+    selected = { type, index };
+    currentTool = 'select';
+    document.querySelectorAll('#toolbar .tb-btn').forEach(b => b.classList.toggle('active', b.dataset.tool === 'select'));
+    canvas.style.cursor = 'default';
+    updateSidebar();
+    syncInputs();
+};
+
+window.updateBallFromInput = function() {
+    pushUndo();
+    editorData.ball.x = parseInt(document.getElementById('ballX').value) || 0;
+    editorData.ball.y = parseInt(document.getElementById('ballY').value) || 0;
+};
+
+window.updateGoalFromInput = function() {
+    pushUndo();
+    editorData.goal.x = parseInt(document.getElementById('goalX').value) || 0;
+    editorData.goal.y = parseInt(document.getElementById('goalY').value) || 0;
+    editorData.goal.w = parseInt(document.getElementById('goalW').value) || 80;
+    editorData.goal.h = parseInt(document.getElementById('goalH').value) || 120;
+};
+
+window.updateWallFromInput = function() {
+    if (!selected || selected.type !== 'wall') return;
+    pushUndo();
+    const w = editorData.walls[selected.index];
+    w.x = parseInt(document.getElementById('wpX').value) || 0;
+    w.y = parseInt(document.getElementById('wpY').value) || 0;
+    w.w = parseInt(document.getElementById('wpW').value) || 20;
+    w.h = parseInt(document.getElementById('wpH').value) || 20;
+};
+
+// ============================================================
+//  Export / Import
+// ============================================================
+function toLevelJSON() {
+    editorData.name = document.getElementById('levelName').value || '自定义关卡';
+    editorData.description = document.getElementById('levelDesc').value || '';
+    editorData.chainReaction = document.getElementById('chainReaction').checked;
+
+    return {
+        name: editorData.name,
+        description: editorData.description,
+        barrels: editorData.barrels.length,
+        chainReaction: editorData.chainReaction || undefined,
+        ball: { x: editorData.ball.x, y: editorData.ball.y },
+        goal: { x: editorData.goal.x, y: editorData.goal.y, width: editorData.goal.w, height: editorData.goal.h },
+        barrelPositions: editorData.barrels.map(b => ({ x: b.x, y: b.y })),
+        walls: editorData.walls.map(w => ({ x: w.x, y: w.y, w: w.w, h: w.h }))
+    };
+}
+
+function fromLevelJSON(json) {
+    editorData.name = json.name || '自定义关卡';
+    editorData.description = json.description || '';
+    editorData.chainReaction = !!json.chainReaction;
+    editorData.ball = { x: json.ball.x, y: json.ball.y };
+    editorData.goal = { x: json.goal.x, y: json.goal.y, w: json.goal.width || 80, h: json.goal.height || 120 };
+    editorData.barrels = (json.barrelPositions || []).map(b => ({ x: b.x, y: b.y }));
+    editorData.walls = (json.walls || []).map(w => ({ x: w.x, y: w.y, w: w.w, h: w.h }));
+    selected = null;
+    syncInputs();
+    updateSidebar();
+}
+
+window.exportJSON = function() {
+    const json = toLevelJSON();
+    document.getElementById('jsonTextarea').value = JSON.stringify(json, null, 2);
+    document.getElementById('jsonModalTitle').textContent = '导出 JSON';
+    document.getElementById('jsonCopyBtn').style.display = '';
+    document.getElementById('jsonImportBtn').style.display = 'none';
+    document.getElementById('jsonModal').classList.add('show');
+};
+
+window.importJSON = function() {
+    document.getElementById('jsonTextarea').value = '';
+    document.getElementById('jsonModalTitle').textContent = '导入 JSON（粘贴关卡数据）';
+    document.getElementById('jsonCopyBtn').style.display = 'none';
+    document.getElementById('jsonImportBtn').style.display = '';
+    document.getElementById('jsonModal').classList.add('show');
+};
+
+window.closeJsonModal = function() {
+    document.getElementById('jsonModal').classList.remove('show');
+};
+
+window.copyJson = function() {
+    const ta = document.getElementById('jsonTextarea');
+    ta.select();
+    document.execCommand('copy');
+    const btn = document.getElementById('jsonCopyBtn');
+    btn.textContent = '已复制！';
+    setTimeout(() => btn.textContent = '复制', 1500);
+};
+
+window.doImport = function() {
+    try {
+        const json = JSON.parse(document.getElementById('jsonTextarea').value);
+        pushUndo();
+        fromLevelJSON(json);
+        closeJsonModal();
+    } catch(e) {
+        alert('JSON 格式错误: ' + e.message);
+    }
+};
+
+// ============================================================
+//  Save to game (localStorage custom levels)
+// ============================================================
+window.saveToGame = function() {
+    const levelJSON = toLevelJSON();
+    let customLevels = [];
+    try {
+        const saved = localStorage.getItem('barrelBlast_customLevels');
+        if (saved) customLevels = JSON.parse(saved);
+    } catch(e) {}
+
+    // Check if same name exists
+    const existIdx = customLevels.findIndex(l => l.name === levelJSON.name);
+    if (existIdx >= 0) {
+        if (confirm(`已存在名为"${levelJSON.name}"的自定义关卡，是否覆盖？`)) {
+            customLevels[existIdx] = levelJSON;
+        } else return;
+    } else {
+        customLevels.push(levelJSON);
+    }
+    localStorage.setItem('barrelBlast_customLevels', JSON.stringify(customLevels));
+    alert(`✅ 关卡"${levelJSON.name}"已保存！\n回到游戏的选关界面即可看到。`);
+};
+
+// ============================================================
+//  Test play
+// ============================================================
+window.testPlay = function() {
+    const levelJSON = toLevelJSON();
+    // Store temp level and open game
+    localStorage.setItem('barrelBlast_testLevel', JSON.stringify(levelJSON));
+    window.location.href = 'index.html?test=1';
+};
+
+// ============================================================
+//  Clear / Load builtin
+// ============================================================
+window.clearAll = function() {
+    if (!confirm('确定清空所有物体？')) return;
+    pushUndo();
+    editorData.barrels = [];
+    editorData.walls = [];
+    editorData.ball = { x: 200, y: 470 };
+    editorData.goal = { x: 900, y: 440, w: 80, h: 120 };
+    selected = null;
+    syncInputs();
+    updateSidebar();
+};
+
+// Built-in levels data (duplicated for standalone editor)
+const BUILTIN_LEVELS = [
+    { name:"初次爆破", ball:{x:250,y:470}, goal:{x:850,y:440,width:80,height:120}, barrelPositions:[{x:150,y:470},{x:500,y:470},{x:700,y:470}], walls:[{x:0,y:500,w:1200,h:30}] },
+    { name:"登高望远", ball:{x:200,y:470}, goal:{x:900,y:340,width:80,height:120}, barrelPositions:[{x:100,y:490},{x:400,y:450},{x:700,y:350}], walls:[{x:0,y:500,w:600,h:30},{x:600,y:400,w:600,h:30},{x:600,y:400,w:30,h:130}] },
+    { name:"翻墙入门", ball:{x:250,y:440}, goal:{x:850,y:440,width:80,height:120}, barrelPositions:[{x:200,y:490},{x:300,y:490},{x:750,y:470}], walls:[{x:0,y:500,w:1200,h:30},{x:500,y:280,w:25,h:220}] },
+    { name:"飞越深坑", ball:{x:200,y:470}, goal:{x:900,y:440,width:80,height:120}, barrelPositions:[{x:100,y:490},{x:250,y:430},{x:650,y:350},{x:800,y:470}], walls:[{x:0,y:500,w:400,h:30},{x:700,y:500,w:500,h:30}] },
+    { name:"连锁反应", chainReaction:true, ball:{x:900,y:470}, goal:{x:1100,y:440,width:80,height:120}, barrelPositions:[{x:200,y:470},{x:340,y:465},{x:480,y:460},{x:620,y:465},{x:760,y:470}], walls:[{x:0,y:500,w:1200,h:30}] },
+    { name:"楼层穿越", ball:{x:150,y:220}, goal:{x:950,y:440,width:80,height:120}, barrelPositions:[{x:80,y:230},{x:350,y:220},{x:800,y:470},{x:900,y:470}], walls:[{x:0,y:500,w:1200,h:30},{x:0,y:260,w:500,h:20},{x:650,y:260,w:550,h:20},{x:0,y:100,w:1200,h:20}] },
+    { name:"墙壁反弹", ball:{x:300,y:200}, goal:{x:100,y:440,width:80,height:120}, barrelPositions:[{x:380,y:200},{x:300,y:300},{x:150,y:470}], walls:[{x:0,y:500,w:1200,h:30},{x:0,y:100,w:1200,h:20},{x:150,y:300,w:300,h:20}] },
+    { name:"终极挑战", chainReaction:true, ball:{x:150,y:400}, goal:{x:1050,y:440,width:90,height:130}, barrelPositions:[{x:80,y:430},{x:200,y:350},{x:450,y:400},{x:650,y:430},{x:900,y:470}], walls:[{x:0,y:500,w:1200,h:30},{x:0,y:70,w:1200,h:20},{x:350,y:200,w:25,h:300},{x:700,y:70,w:25,h:280}] },
+];
+
+window.loadBuiltinLevel = function() {
+    const list = document.getElementById('builtinList');
+    list.innerHTML = BUILTIN_LEVELS.map((l, i) =>
+        `<div class="item-row" style="padding:10px;cursor:pointer;font-size:14px;" onclick="doLoadBuiltin(${i})">
+            第${i+1}关: ${l.name}
+        </div>`
+    ).join('');
+    document.getElementById('builtinModal').classList.add('show');
+};
+
+window.doLoadBuiltin = function(i) {
+    pushUndo();
+    fromLevelJSON(BUILTIN_LEVELS[i]);
+    document.getElementById('builtinModal').classList.remove('show');
+};
+
+// ============================================================
+//  Editor Rendering
+// ============================================================
+function drawEditor() {
+    requestAnimationFrame(drawEditor);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    const s = getScale(), o = getOffset();
+
+    // Background
+    const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+    grad.addColorStop(0, '#0a0a2e');
+    grad.addColorStop(1, '#1a1a3e');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Design area border
+    const tl = toScreen(0, 0);
+    const br = toScreen(DESIGN_W, DESIGN_H);
+    ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+
+    // Grid
+    ctx.save();
+    ctx.globalAlpha = 0.06;
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= DESIGN_W; x += 50) {
+        const p1 = toScreen(x, 0), p2 = toScreen(x, DESIGN_H);
+        ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+    }
+    for (let y = 0; y <= DESIGN_H; y += 50) {
+        const p1 = toScreen(0, y), p2 = toScreen(DESIGN_W, y);
+        ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+    }
+    ctx.restore();
+
+    // Walls
+    editorData.walls.forEach((w, i) => {
+        const sp = toScreen(w.x, w.y);
+        const isSel = selected?.type === 'wall' && selected.index === i;
+        ctx.fillStyle = isSel ? '#4a4a7a' : '#3d3d5c';
+        ctx.fillRect(sp.x, sp.y, w.w * s, w.h * s);
+        ctx.strokeStyle = isSel ? '#ff9f43' : 'rgba(255,255,255,0.15)';
+        ctx.lineWidth = isSel ? 2 : 1;
+        ctx.strokeRect(sp.x, sp.y, w.w * s, w.h * s);
+        // Label
+        ctx.fillStyle = 'rgba(255,255,255,0.4)';
+        ctx.font = `${10*s}px monospace`;
+        ctx.textAlign = 'left';
+        ctx.fillText(`${w.w}×${w.h}`, sp.x + 3, sp.y + 12*s);
+    });
+
+    // Wall drawing preview
+    if (currentTool === 'wall' && wallDrawStart) {
+        const rect = canvas.getBoundingClientRect();
+        // This would need mouse position - skip for static
+    }
+
+    // Goal
+    const g = editorData.goal;
+    const gsp = toScreen(g.x, g.y);
+    const gsw = g.w * s, gsh = g.h * s;
+    const isSel = selected?.type === 'goal';
+    ctx.save();
+    ctx.globalAlpha = 0.2;
+    ctx.fillStyle = '#2ed573';
+    ctx.fillRect(gsp.x - gsw/2, gsp.y - gsh/2, gsw, gsh);
+    ctx.restore();
+    ctx.strokeStyle = isSel ? '#ff9f43' : '#2ed573';
+    ctx.lineWidth = isSel ? 3 : 2;
+    ctx.strokeRect(gsp.x - gsw/2, gsp.y - gsh/2, gsw, gsh);
+    ctx.fillStyle = '#2ed573';
+    ctx.font = `bold ${12*s}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText('GOAL', gsp.x, gsp.y - gsh/2 - 6*s);
+
+    // Barrels
+    editorData.barrels.forEach((b, i) => {
+        const sp = toScreen(b.x, b.y);
+        const bw = 36*s, bh = 48*s;
+        const isSel = selected?.type === 'barrel' && selected.index === i;
+        ctx.fillStyle = '#8b4513';
+        ctx.beginPath();
+        ctx.roundRect(sp.x - bw*0.4, sp.y - bh/2, bw*0.8, bh, 4*s);
+        ctx.fill();
+        ctx.fillStyle = '#555';
+        ctx.fillRect(sp.x - bw*0.45, sp.y - bh*0.35, bw*0.9, bh*0.06);
+        ctx.fillRect(sp.x - bw*0.45, sp.y + bh*0.3, bw*0.9, bh*0.06);
+        ctx.fillStyle = '#feca57';
+        ctx.font = `bold ${14*s}px Arial`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('⚠', sp.x, sp.y);
+        if (isSel) {
+            ctx.strokeStyle = '#ff9f43';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(sp.x, sp.y, bh*0.7, 0, Math.PI*2);
+            ctx.stroke();
+        }
+    });
+
+    // Ball
+    const bsp = toScreen(editorData.ball.x, editorData.ball.y);
+    const br2 = 15 * s;
+    const isBallSel = selected?.type === 'ball';
+    const ballGrad = ctx.createRadialGradient(bsp.x - br2*0.3, bsp.y - br2*0.3, br2*0.1, bsp.x, bsp.y, br2);
+    ballGrad.addColorStop(0, '#fff');
+    ballGrad.addColorStop(0.3, '#ffcc80');
+    ballGrad.addColorStop(1, '#ff8a00');
+    ctx.beginPath();
+    ctx.arc(bsp.x, bsp.y, br2, 0, Math.PI*2);
+    ctx.fillStyle = ballGrad;
+    ctx.fill();
+    if (isBallSel) {
+        ctx.strokeStyle = '#ff9f43';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(bsp.x, bsp.y, br2 + 6, 0, Math.PI*2);
+        ctx.stroke();
+    }
+}
+
+// ============================================================
+//  Auto-load from URL param
+// ============================================================
+const params = new URLSearchParams(window.location.search);
+if (params.has('level')) {
+    try {
+        const idx = parseInt(params.get('level'));
+        if (idx >= 0 && idx < BUILTIN_LEVELS.length) {
+            fromLevelJSON(BUILTIN_LEVELS[idx]);
+        }
+    } catch(e) {}
+}
+
+// Init
+syncInputs();
+updateSidebar();
+drawEditor();
+</script>
+</body>
+</html>

@@ -1,0 +1,910 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>夜之城 · 雨夜街道 v3</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{background:#050508;overflow:hidden;cursor:none}
+  canvas{display:block}
+  #cur{position:fixed;width:5px;height:5px;border-radius:50%;background:rgba(255,200,100,.6);box-shadow:0 0 10px rgba(255,180,80,.3);pointer-events:none;z-index:999;transform:translate(-50%,-50%)}
+  #vig{position:fixed;top:0;left:0;width:100%;height:100%;background:radial-gradient(ellipse at 50% 55%,transparent 25%,rgba(0,0,0,.7) 100%);pointer-events:none;z-index:2}
+  #scan{position:fixed;top:0;left:0;width:100%;height:100%;background:repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(0,0,0,.02) 3px,rgba(0,0,0,.02) 6px);pointer-events:none;z-index:3}
+  #hint{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);color:rgba(180,190,220,.3);font:11px 'Courier New',monospace;letter-spacing:2px;z-index:10;pointer-events:none;animation:p 5s ease-in-out infinite}
+  @keyframes p{0%,100%{opacity:.25}50%{opacity:.55}}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="vig"></div>
+<div id="scan"></div>
+<div id="cur"></div>
+<div id="hint">移动鼠标环顾 · 点击涟漪 · 空格闪电</div>
+<script>
+// =============================================================
+//  夜之城 v3 — 真正的3D透视街道
+//  低视角（人眼高度1.7m），强纵深，近大远小
+// =============================================================
+const cv = document.getElementById('cv');
+const gl = cv.getContext('2d');
+const cur = document.getElementById('cur');
+let W, H, t = 0, lightning = 0, ltT = 0;
+let mx = 0, my = 0, tmx = 0, tmy = 0;
+
+function resize() {
+  W = cv.width = innerWidth;
+  H = cv.height = innerHeight;
+  buildScene();
+}
+addEventListener('resize', resize);
+
+// =============================================================
+//  核心透视系统
+//  模拟真实相机：FOV ~70°, 人眼高度 1.7m
+// =============================================================
+const EYE_HEIGHT = 1.7;  // 米
+const STREET_WIDTH = 14; // 街道总宽(米)
+const NEAR = 2;          // 最近可见距离(米)
+const FAR = 300;         // 最远可见距离(米)
+
+// 将世界坐标(x米, y米高, z米深) → 屏幕坐标
+function worldToScreen(wx, wy, wz) {
+  if (wz < 0.5) wz = 0.5;
+  // 透视除法
+  const fov = H * 0.85; // 焦距（像素），控制FOV
+  const lookX = (mx - W/2) * 0.03; // 鼠标环顾
+  const lookY = (my - H/2) * 0.015;
+
+  const sx = W/2 + (wx - lookX) * fov / wz;
+  const sy = H * 0.60 + (EYE_HEIGHT - wy + lookY) * fov / wz; // 0.60 = 地平线在60%处
+  const scale = fov / wz;
+  return { x: sx, y: sy, s: scale, z: wz };
+}
+
+// =============================================================
+//  场景数据生成
+// =============================================================
+let leftBlds = [], rightBlds = [], farBlds = [];
+let sLights = [], puddlesData = [], rainData = [];
+let ripples = [], splashes = [];
+
+function buildScene() {
+  // ---- 左侧建筑（x < 0）----
+  leftBlds = [];
+  let z = 8;
+  for (let i = 0; i < 22; i++) {
+    const w = 6 + Math.random() * 14; // 宽度(米)
+    const h = 15 + Math.random() * 80; // 高度(米) — 近处的可以非常高
+    const depth = 3 + Math.random() * 5; // 建筑纵深(米)
+    leftBlds.push({
+      z, w, h, depth,
+      x: -(STREET_WIDTH/2) - Math.random() * 2, // 左侧边缘
+      windows: genWins(Math.floor(h/3.5), Math.floor(w/3)),
+      sign: Math.random()>0.35 ? {
+        text: ['ARASAKA','夜之城','BAR','居酒屋','HOTEL','24H','薬局','ORBITAL','RAMEN','NEON','K&K','JAZZ','カフェ','FREE'][Math.floor(Math.random()*14)],
+        color: ['#ff2d55','#00d4ff','#39ff7f','#ff8c00','#b44dff','#ff6b9d'][Math.floor(Math.random()*6)],
+        y: 4 + Math.random() * Math.min(h * 0.4, 20),
+        size: 0.8 + Math.random() * 1.2,
+        flk: Math.random()*100,
+        glitchP: 0.003+Math.random()*0.005,
+      } : null,
+      ledgeCol: ['#ff2d55','#00c8ff','#b44dff','#ff8c00','#39ff7f'][Math.floor(Math.random()*5)],
+      antennas: Math.random()>0.5 ? 1+Math.floor(Math.random()*3) : 0,
+    });
+    z += w + 0.5 + Math.random() * 3;
+    if (z > FAR) break;
+  }
+
+  // ---- 右侧建筑（x > 0）----
+  rightBlds = [];
+  z = 6;
+  for (let i = 0; i < 22; i++) {
+    const w = 5 + Math.random() * 12;
+    const h = 12 + Math.random() * 70;
+    const depth = 3 + Math.random() * 5;
+    rightBlds.push({
+      z, w, h, depth,
+      x: STREET_WIDTH/2 + Math.random() * 2,
+      windows: genWins(Math.floor(h/3.5), Math.floor(w/3)),
+      sign: Math.random()>0.3 ? {
+        text: ['EL DORADO','PAWN SHOP','MILITECH','KIROSHI','FUEL','JINGUJI','MOTEL','CLINIC','夜'][Math.floor(Math.random()*9)],
+        color: ['#ff2d55','#00d4ff','#39ff7f','#ff8c00','#b44dff'][Math.floor(Math.random()*5)],
+        y: 3 + Math.random() * Math.min(h * 0.35, 18),
+        size: 0.7 + Math.random() * 1.0,
+        flk: Math.random()*100,
+        glitchP: 0.003+Math.random()*0.005,
+      } : null,
+      ledgeCol: ['#ff2d55','#00c8ff','#b44dff','#ff8c00'][Math.floor(Math.random()*4)],
+      antennas: Math.random()>0.6 ? 1+Math.floor(Math.random()*2) : 0,
+    });
+    z += w + 0.5 + Math.random() * 3;
+    if (z > FAR) break;
+  }
+
+  // ---- 远景超高建筑 ----
+  farBlds = [];
+  for (let i = 0; i < 12; i++) {
+    farBlds.push({
+      x: -40 + Math.random() * 80,
+      h: 60 + Math.random() * 200,
+      w: 8 + Math.random() * 20,
+      z: 150 + Math.random() * 150,
+      spire: Math.random()>0.4,
+      beacon: Math.random()*100,
+    });
+  }
+
+  // ---- 路灯 ----
+  sLights = [];
+  for (let d = 12; d < 200; d += 25 + Math.random()*15) {
+    sLights.push({ z: d, side: sLights.length % 2 === 0 ? -1 : 1, flk: Math.random()*50 });
+  }
+
+  // ---- 水坑 ----
+  puddlesData = [];
+  for (let i = 0; i < 30; i++) {
+    puddlesData.push({
+      x: (Math.random()-0.5) * STREET_WIDTH * 0.8,
+      z: 4 + Math.random() * 180,
+      rw: 0.5 + Math.random() * 2.5,
+      shimmer: Math.random()*100,
+    });
+  }
+
+  initRain();
+}
+
+function genWins(rows, cols) {
+  const w = [];
+  for (let r = 0; r < rows; r++)
+    for (let cl = 0; cl < cols; cl++)
+      w.push({
+        r, c: cl, lit: Math.random()>0.28,
+        warm: 0.2+Math.random()*0.8,
+        flk: Math.random()*999,
+        col: Math.random()>0.88 ? ['#00c8ff','#ff2d55','#39ff7f','#b44dff'][Math.floor(Math.random()*4)] : '#ffd880',
+      });
+  return w;
+}
+
+// =============================================================
+//  雨
+// =============================================================
+const RAIN_N = 1000;
+function initRain() {
+  rainData = [];
+  for (let i = 0; i < RAIN_N; i++) rainData.push(mkR());
+}
+function mkR() {
+  return {
+    x: (Math.random()-0.5)*50,
+    y: Math.random()*60 + EYE_HEIGHT,
+    z: 3 + Math.random()*180,
+    spd: 25 + Math.random()*35,
+    len: 0.4 + Math.random()*1.0,
+    a: 0.12 + Math.random()*0.25,
+  };
+}
+
+// =============================================================
+//  绘制：天空
+// =============================================================
+function drawSky() {
+  const hLine = H * 0.60 + (my - H/2) * 0.015;
+  const g = gl.createLinearGradient(0, 0, 0, hLine);
+  g.addColorStop(0, '#060812');
+  g.addColorStop(0.3, '#0a0e1e');
+  g.addColorStop(0.6, '#0e1428');
+  g.addColorStop(1, '#121830');
+  gl.fillStyle = g;
+  gl.fillRect(0, 0, W, hLine + 5);
+
+  // 光污染
+  const px = W*0.4 + (mx-W/2)*0.04;
+  const gp = gl.createRadialGradient(px, hLine*0.2, 0, px, hLine*0.2, W*0.45);
+  gp.addColorStop(0, 'rgba(100,50,130,0.06)');
+  gp.addColorStop(1, 'rgba(0,0,0,0)');
+  gl.fillStyle = gp;
+  gl.fillRect(0, 0, W, hLine);
+
+  // 月亮
+  const moonX = W*0.62 + (mx-W/2)*-0.05;
+  const moonY = hLine*0.35 + (my-H/2)*-0.03;
+  const moonR = Math.min(W,H)*0.022;
+
+  // 大光晕
+  const mh = gl.createRadialGradient(moonX,moonY,moonR,moonX,moonY,moonR*10);
+  mh.addColorStop(0,'rgba(200,210,240,0.06)');
+  mh.addColorStop(0.4,'rgba(150,170,210,0.02)');
+  mh.addColorStop(1,'rgba(0,0,0,0)');
+  gl.fillStyle = mh;
+  gl.beginPath(); gl.arc(moonX,moonY,moonR*10,0,Math.PI*2); gl.fill();
+
+  // 本体
+  const mg = gl.createRadialGradient(moonX-moonR*0.2,moonY-moonR*0.2,0,moonX,moonY,moonR);
+  mg.addColorStop(0,'rgba(235,235,255,0.85)');
+  mg.addColorStop(0.8,'rgba(190,200,230,0.6)');
+  mg.addColorStop(1,'rgba(150,165,200,0.2)');
+  gl.fillStyle = mg;
+  gl.beginPath(); gl.arc(moonX,moonY,moonR,0,Math.PI*2); gl.fill();
+}
+
+// =============================================================
+//  绘制：远景巨型建筑剪影
+// =============================================================
+function drawFarSkyline() {
+  const sorted = [...farBlds].sort((a,b)=>b.z-a.z);
+  for (const fb of sorted) {
+    const bot = worldToScreen(fb.x, 0, fb.z);
+    const top = worldToScreen(fb.x, fb.h, fb.z);
+    const pw = fb.w * bot.s;
+    const ph = bot.y - top.y;
+    if (pw < 1 || ph < 2) continue;
+
+    gl.fillStyle = 'rgba(14,16,28,0.85)';
+    gl.fillRect(top.x - pw/2, top.y, pw, ph);
+
+    // 尖塔
+    if (fb.spire) {
+      gl.fillStyle = 'rgba(12,14,24,0.9)';
+      gl.beginPath();
+      gl.moveTo(top.x-pw*0.08, top.y);
+      gl.lineTo(top.x, top.y - ph*0.25);
+      gl.lineTo(top.x+pw*0.08, top.y);
+      gl.fill();
+
+      // 航空灯
+      if (Math.sin(t*0.004+fb.beacon) > 0.65) {
+        gl.fillStyle = 'rgba(255,30,30,0.9)';
+        gl.beginPath(); gl.arc(top.x, top.y-ph*0.25, 1.5, 0, Math.PI*2); gl.fill();
+        const bg = gl.createRadialGradient(top.x,top.y-ph*0.25,0,top.x,top.y-ph*0.25,8);
+        bg.addColorStop(0,'rgba(255,30,30,0.3)'); bg.addColorStop(1,'rgba(0,0,0,0)');
+        gl.fillStyle = bg;
+        gl.beginPath(); gl.arc(top.x,top.y-ph*0.25,8,0,Math.PI*2); gl.fill();
+      }
+    }
+
+    // 稀疏窗户
+    const ws = Math.max(3, pw * 0.12);
+    for (let wy = top.y + 5; wy < bot.y - 2; wy += ws * 1.5) {
+      for (let wx = top.x - pw/2 + 3; wx < top.x + pw/2 - 3; wx += ws * 1.2) {
+        if (Math.random() > 0.82) {
+          gl.fillStyle = `rgba(255,220,150,${0.1+Math.random()*0.15})`;
+          gl.fillRect(wx, wy, Math.max(1, ws*0.6), Math.max(1.5, ws*0.8));
+        }
+      }
+    }
+  }
+}
+
+// =============================================================
+//  绘制：街道地面
+// =============================================================
+function drawStreet() {
+  // 从远到近绘制地面条带
+  const strips = 200;
+  for (let i = strips; i >= 0; i--) {
+    const z1 = NEAR + (FAR - NEAR) * (i / strips);
+    const z2 = NEAR + (FAR - NEAR) * ((i - 1) / strips);
+    if (z2 < NEAR) continue;
+
+    const hw = STREET_WIDTH / 2;
+    const tl = worldToScreen(-hw, 0, z1);
+    const tr = worldToScreen(hw, 0, z1);
+    const bl = worldToScreen(-hw, 0, z2);
+    const br = worldToScreen(hw, 0, z2);
+
+    // 湿沥青颜色 — 近处稍亮
+    const bright = 6 + (1 - i/strips) * 8;
+    gl.fillStyle = `rgb(${bright},${bright},${Math.floor(bright+3)})`;
+    gl.beginPath();
+    gl.moveTo(tl.x, tl.y); gl.lineTo(tr.x, tr.y);
+    gl.lineTo(br.x, br.y); gl.lineTo(bl.x, bl.y);
+    gl.closePath();
+    gl.fill();
+  }
+
+  // ---- 人行道/路缘石（关键纵深线索）----
+  drawCurbLine(-STREET_WIDTH/2, 0.3);
+  drawCurbLine(STREET_WIDTH/2, 0.3);
+  // 人行道内侧线
+  drawCurbLine(-STREET_WIDTH/2 - 0.15, 0.15, 'rgba(50,50,45,');
+  drawCurbLine(STREET_WIDTH/2 + 0.15, 0.15, 'rgba(50,50,45,');
+
+  // ---- 中心虚线 ----
+  for (let z = NEAR + 1; z < FAR; z += 4) {
+    const p1 = worldToScreen(0, 0.01, z);
+    const p2 = worldToScreen(0, 0.01, z + 1.8);
+    const a = Math.max(0.03, 0.2 * (1 - z/FAR));
+    const lw = Math.max(0.3, 2.5 * p1.s / (H*0.85) * 1);
+    gl.strokeStyle = `rgba(200,200,140,${a})`;
+    gl.lineWidth = lw;
+    gl.beginPath(); gl.moveTo(p1.x,p1.y); gl.lineTo(p2.x,p2.y); gl.stroke();
+  }
+
+  // ---- 水坑反射 ----
+  for (const p of puddlesData) {
+    const pp = worldToScreen(p.x, 0, p.z);
+    const pr = p.rw * pp.s;
+    if (pr < 1 || pp.x < -50 || pp.x > W+50) continue;
+    const shimmer = Math.sin(t*0.002+p.shimmer)*0.3;
+
+    gl.save();
+    gl.beginPath();
+    gl.ellipse(pp.x, pp.y, pr, pr*0.2, 0, 0, Math.PI*2);
+    gl.fillStyle = `rgba(50,70,110,${0.1+shimmer*0.04})`;
+    gl.fill();
+
+    // 找最近的霓虹色
+    const nc = nearNeon(p.x, p.z);
+    if (nc) {
+      const rg = gl.createRadialGradient(pp.x,pp.y,0,pp.x,pp.y,pr);
+      rg.addColorStop(0, hexA(nc, 0.12+shimmer*0.05));
+      rg.addColorStop(1, 'rgba(0,0,0,0)');
+      gl.fillStyle = rg;
+      gl.fill();
+    }
+    gl.restore();
+  }
+}
+
+function drawCurbLine(xPos, height, colBase) {
+  colBase = colBase || 'rgba(60,60,55,';
+  for (let z = NEAR; z < FAR; z += 0.8) {
+    const p1 = worldToScreen(xPos, height, z);
+    const p2 = worldToScreen(xPos, height, z + 0.8);
+    const p3 = worldToScreen(xPos, 0, z + 0.8);
+    const p4 = worldToScreen(xPos, 0, z);
+    const a = Math.max(0.02, 0.25 * (1 - z/FAR));
+    gl.fillStyle = colBase + a + ')';
+    gl.beginPath();
+    gl.moveTo(p1.x,p1.y); gl.lineTo(p2.x,p2.y);
+    gl.lineTo(p3.x,p3.y); gl.lineTo(p4.x,p4.y);
+    gl.closePath();
+    gl.fill();
+  }
+}
+
+function nearNeon(x, z) {
+  let best=null, bd=Infinity;
+  for (const b of [...leftBlds,...rightBlds]) {
+    if (!b.sign) continue;
+    const d = Math.abs(b.z+b.w/2-z)*0.5 + Math.abs(b.x-x)*0.3;
+    if (d<bd){bd=d;best=b.sign.color;}
+  }
+  return bd<30 ? best : null;
+}
+
+// =============================================================
+//  绘制：建筑群
+// =============================================================
+function drawBuildings(blds, side) {
+  // 从远到近排序（远的先画，近的覆盖）
+  const sorted = [...blds].sort((a,b) => (b.z+b.w) - (a.z+a.w));
+
+  for (const b of sorted) {
+    // 建筑正面：面向街道的那一面
+    const bx = side < 0 ? b.x - b.depth : b.x; // 左侧建筑向左延伸
+    const bxEnd = side < 0 ? b.x : b.x + b.depth;
+
+    // 正面四角
+    const fl = worldToScreen(bx, 0, b.z);
+    const fr = worldToScreen(bx, 0, b.z + b.w);
+    const ftl = worldToScreen(bx, b.h, b.z);
+    const ftr = worldToScreen(bx, b.h, b.z + b.w);
+
+    // 正面是否在屏幕内
+    const minX = Math.min(fl.x, fr.x, ftl.x, ftr.x);
+    const maxX = Math.max(fl.x, fr.x, ftl.x, ftr.x);
+    if (maxX < -50 || minX > W + 50) continue;
+
+    // === 正面（面向街道）===
+    const avgZ = (b.z + b.z + b.w) / 2;
+    const fogFactor = Math.min(1, avgZ / FAR);
+    const baseAlpha = 0.95 - fogFactor * 0.3;
+
+    const fg = gl.createLinearGradient(0, ftl.y, 0, fl.y);
+    fg.addColorStop(0, `rgba(22,24,40,${baseAlpha})`);
+    fg.addColorStop(0.5, `rgba(16,18,32,${baseAlpha})`);
+    fg.addColorStop(1, `rgba(12,13,24,${baseAlpha})`);
+    gl.fillStyle = fg;
+    gl.beginPath();
+    gl.moveTo(ftl.x,ftl.y); gl.lineTo(ftr.x,ftr.y);
+    gl.lineTo(fr.x,fr.y); gl.lineTo(fl.x,fl.y);
+    gl.closePath();
+    gl.fill();
+
+    // === 侧面（面向观察者方向）===
+    // 取建筑靠近观察者那端的边
+    const nearZ = b.z; // 近端
+    const sl = worldToScreen(bx, 0, nearZ);
+    const sr = worldToScreen(bxEnd, 0, nearZ);
+    const stl = worldToScreen(bx, b.h, nearZ);
+    const str_ = worldToScreen(bxEnd, b.h, nearZ);
+
+    const sg = gl.createLinearGradient(0, stl.y, 0, sl.y);
+    sg.addColorStop(0, `rgba(28,30,50,${baseAlpha*0.7})`);
+    sg.addColorStop(1, `rgba(18,20,35,${baseAlpha*0.7})`);
+    gl.fillStyle = sg;
+    gl.beginPath();
+    gl.moveTo(stl.x,stl.y); gl.lineTo(str_.x,str_.y);
+    gl.lineTo(sr.x,sr.y); gl.lineTo(sl.x,sl.y);
+    gl.closePath();
+    gl.fill();
+
+    // === 顶部霓虹灯条 ===
+    const ledgeA = 0.3 * (1 - fogFactor);
+    if (ledgeA > 0.02) {
+      gl.strokeStyle = hexA(b.ledgeCol, ledgeA);
+      gl.lineWidth = Math.max(0.5, 1.5 * (1-fogFactor));
+      gl.shadowColor = b.ledgeCol;
+      gl.shadowBlur = 6 * (1-fogFactor);
+      gl.beginPath();
+      gl.moveTo(ftl.x,ftl.y); gl.lineTo(ftr.x,ftr.y);
+      gl.stroke();
+      gl.shadowBlur = 0;
+    }
+
+    // === 楼层线 ===
+    const floorH = 3.5;
+    const floors = Math.floor(b.h / floorH);
+    for (let f = 1; f < floors; f++) {
+      const fy = f * floorH;
+      const pfl = worldToScreen(bx, fy, b.z);
+      const pfr = worldToScreen(bx, fy, b.z + b.w);
+      const la = 0.06 * (1-fogFactor);
+      if (la > 0.01) {
+        gl.strokeStyle = `rgba(50,55,80,${la})`;
+        gl.lineWidth = 0.5;
+        gl.beginPath(); gl.moveTo(pfl.x,pfl.y); gl.lineTo(pfr.x,pfr.y); gl.stroke();
+      }
+    }
+
+    // === 窗户 ===
+    const cols = Math.max(1, Math.floor(b.w / 3));
+    for (const win of b.windows) {
+      if (!win.lit) continue;
+      const wy = (win.r + 0.5) * floorH;
+      if (wy > b.h) continue;
+      const wz = b.z + (win.c + 0.5) / cols * b.w;
+      const wp = worldToScreen(bx + 0.2, wy, wz);
+
+      const winPx = Math.max(1, 1.2 * wp.s);
+      if (winPx < 0.5) continue;
+      const flick = Math.sin(t*0.002+win.flk)*0.1;
+      const wa = Math.max(0, (0.35+flick)*win.warm*(1-fogFactor*0.6));
+
+      if (wa > 0.02) {
+        // 光晕
+        if (winPx > 2) {
+          const wg = gl.createRadialGradient(wp.x,wp.y,0,wp.x,wp.y,winPx*3);
+          wg.addColorStop(0, hexA(win.col, wa*0.15));
+          wg.addColorStop(1, 'rgba(0,0,0,0)');
+          gl.fillStyle = wg;
+          gl.fillRect(wp.x-winPx*3, wp.y-winPx*3, winPx*6, winPx*6);
+        }
+        // 窗户
+        gl.fillStyle = hexA(win.col, wa);
+        gl.fillRect(wp.x-winPx, wp.y-winPx*1.3, winPx*2, winPx*2.6);
+      }
+    }
+
+    // === 霓虹招牌 ===
+    if (b.sign) {
+      const sz = b.z + b.w * 0.5;
+      const sp = worldToScreen(bx + (side < 0 ? 0.5 : -0.5), b.sign.y, sz);
+      const fontSize = Math.max(6, b.sign.size * sp.s * 0.9);
+
+      if (fontSize > 4) {
+        const flick = Math.sin(t*0.003+b.sign.flk);
+        const glitch = Math.random() < b.sign.glitchP;
+        if (!glitch) {
+          const sa = 0.7 + flick*0.3;
+          // 墙面映射光晕
+          const sglow = gl.createRadialGradient(sp.x,sp.y,0,sp.x,sp.y,fontSize*5);
+          sglow.addColorStop(0, hexA(b.sign.color, 0.05*sa));
+          sglow.addColorStop(1,'rgba(0,0,0,0)');
+          gl.fillStyle = sglow;
+          gl.fillRect(sp.x-fontSize*5,sp.y-fontSize*5,fontSize*10,fontSize*10);
+
+          gl.save();
+          gl.font = `bold ${fontSize}px 'Courier New',monospace`;
+          gl.textAlign = 'center'; gl.textBaseline = 'middle';
+          gl.shadowColor = b.sign.color;
+          gl.shadowBlur = 12*sa;
+          gl.fillStyle = hexA(b.sign.color, sa);
+          gl.fillText(b.sign.text, sp.x, sp.y);
+          gl.shadowBlur = 4;
+          gl.fillStyle = `rgba(255,255,255,${sa*0.45})`;
+          gl.fillText(b.sign.text, sp.x, sp.y);
+          gl.restore();
+        }
+      }
+    }
+
+    // === 天线 ===
+    if (b.antennas > 0 && fogFactor < 0.6) {
+      for (let a = 0; a < b.antennas; a++) {
+        const az = b.z + b.w * (0.2 + a * 0.3);
+        const ab = worldToScreen(bx, b.h, az);
+        const at_ = worldToScreen(bx + (side<0?-1:1), b.h + 5 + Math.random()*10, az);
+        gl.strokeStyle = `rgba(40,45,65,${0.4*(1-fogFactor)})`;
+        gl.lineWidth = 0.8;
+        gl.beginPath(); gl.moveTo(ab.x,ab.y); gl.lineTo(at_.x,at_.y); gl.stroke();
+      }
+    }
+  }
+}
+
+// =============================================================
+//  近景结构：右侧大型商铺/加油站
+// =============================================================
+function drawForeground() {
+  // 右侧大型结构 — 类似参考图的加油站
+  const stZ1 = 4, stZ2 = 16;
+  const stX = STREET_WIDTH/2 + 1;
+  const stXEnd = stX + 8;
+  const stH = 5;
+  const roofH = 6;
+
+  // 支柱
+  for (const pz of [stZ1+1, stZ2-1]) {
+    const pb = worldToScreen(stXEnd-1, 0, pz);
+    const pt = worldToScreen(stXEnd-1, stH, pz);
+    gl.strokeStyle = 'rgba(30,32,48,0.9)';
+    gl.lineWidth = Math.max(2, 4 * pt.s / 30);
+    gl.beginPath(); gl.moveTo(pb.x,pb.y); gl.lineTo(pt.x,pt.y); gl.stroke();
+  }
+
+  // 屋顶
+  const r1 = worldToScreen(stX, roofH, stZ1);
+  const r2 = worldToScreen(stXEnd, roofH, stZ1);
+  const r3 = worldToScreen(stXEnd, roofH, stZ2);
+  const r4 = worldToScreen(stX, roofH, stZ2);
+  const rb1 = worldToScreen(stX, stH, stZ1);
+  const rb2 = worldToScreen(stXEnd, stH, stZ1);
+  const rb3 = worldToScreen(stXEnd, stH, stZ2);
+  const rb4 = worldToScreen(stX, stH, stZ2);
+
+  // 屋顶底面
+  gl.fillStyle = 'rgba(15,16,25,0.92)';
+  gl.beginPath();
+  gl.moveTo(rb1.x,rb1.y); gl.lineTo(rb2.x,rb2.y);
+  gl.lineTo(rb3.x,rb3.y); gl.lineTo(rb4.x,rb4.y);
+  gl.closePath();
+  gl.fill();
+
+  // 屋顶前沿（面向街道）
+  gl.fillStyle = 'rgba(20,22,35,0.9)';
+  gl.beginPath();
+  gl.moveTo(r1.x,r1.y); gl.lineTo(r4.x,r4.y);
+  gl.lineTo(rb4.x,rb4.y); gl.lineTo(rb1.x,rb1.y);
+  gl.closePath();
+  gl.fill();
+
+  // 屋顶侧面
+  gl.fillStyle = 'rgba(18,20,32,0.85)';
+  gl.beginPath();
+  gl.moveTo(r1.x,r1.y); gl.lineTo(r2.x,r2.y);
+  gl.lineTo(rb2.x,rb2.y); gl.lineTo(rb1.x,rb1.y);
+  gl.closePath();
+  gl.fill();
+
+  // 红色霓虹灯条 — 屋顶边缘
+  gl.save();
+  gl.strokeStyle = 'rgba(255,45,85,0.6)';
+  gl.lineWidth = 2.5;
+  gl.shadowColor = '#ff2d55';
+  gl.shadowBlur = 15;
+  gl.beginPath();
+  gl.moveTo(rb1.x,rb1.y); gl.lineTo(rb4.x,rb4.y);
+  gl.stroke();
+  // 上沿
+  gl.strokeStyle = 'rgba(255,140,0,0.5)';
+  gl.shadowColor = '#ff8c00';
+  gl.beginPath();
+  gl.moveTo(r1.x,r1.y); gl.lineTo(r4.x,r4.y);
+  gl.stroke();
+  gl.restore();
+
+  // 结构内部的蓝色光
+  const icx = (rb1.x+rb4.x)/2, icy = (rb1.y+rb4.y)/2;
+  const ig = gl.createRadialGradient(icx,icy,0,icx,icy,80);
+  ig.addColorStop(0,'rgba(0,180,255,0.04)');
+  ig.addColorStop(1,'rgba(0,0,0,0)');
+  gl.fillStyle = ig;
+  gl.fillRect(icx-80,icy-40,160,80);
+
+  // === 左下角前景：箭头指示灯 ===
+  drawArrows();
+
+  // === 左侧近景管线/栏杆 ===
+  drawPipes();
+}
+
+function drawArrows() {
+  const arrows = [
+    { x: -STREET_WIDTH/2 - 0.5, z: 3, y: 1.5, delay: 0 },
+    { x: -STREET_WIDTH/2 - 0.5, z: 5.5, y: 1.5, delay: 0.33 },
+    { x: -STREET_WIDTH/2 - 0.5, z: 8, y: 1.5, delay: 0.66 },
+  ];
+  for (const ar of arrows) {
+    const p = worldToScreen(ar.x, ar.y, ar.z);
+    const sz = Math.max(6, 20 * p.s / 30);
+    const phase = (t*0.006+ar.delay) % 1;
+    const alpha = 0.25 + Math.max(0, Math.sin(phase*Math.PI*2))*0.65;
+
+    gl.save();
+    gl.translate(p.x, p.y);
+    const sc = sz/18;
+    gl.scale(sc, sc);
+    gl.beginPath();
+    gl.moveTo(-10,5); gl.lineTo(0,-10); gl.lineTo(10,5);
+    gl.lineTo(6,5); gl.lineTo(6,14); gl.lineTo(-6,14); gl.lineTo(-6,5);
+    gl.closePath();
+    gl.fillStyle = `rgba(255,160,20,${alpha*0.85})`;
+    gl.shadowColor = '#ff9900';
+    gl.shadowBlur = 12*alpha;
+    gl.fill();
+    gl.shadowBlur = 0;
+    gl.restore();
+  }
+}
+
+function drawPipes() {
+  // 左侧近景水平管线
+  const pipeY = 3;
+  for (const py of [pipeY, pipeY+0.8]) {
+    const p1 = worldToScreen(-STREET_WIDTH/2-1, py, 2);
+    const p2 = worldToScreen(-STREET_WIDTH/2-1, py, 18);
+    gl.strokeStyle = 'rgba(35,38,55,0.7)';
+    gl.lineWidth = Math.max(1, 3 * p1.s / 40);
+    gl.beginPath(); gl.moveTo(p1.x,p1.y); gl.lineTo(p2.x,p2.y); gl.stroke();
+  }
+}
+
+// =============================================================
+//  路灯
+// =============================================================
+function drawLights() {
+  for (const sl of sLights) {
+    const lx = sl.side * (STREET_WIDTH/2 - 1.5);
+    const base = worldToScreen(lx, 0, sl.z);
+    const top = worldToScreen(lx, 6, sl.z);
+    const arm = worldToScreen(lx + sl.side * (-2), 6.2, sl.z);
+
+    if (base.x < -80 || base.x > W+80) continue;
+    const thick = Math.max(1, 2.5 * base.s / 30);
+
+    // 柱子
+    gl.strokeStyle = 'rgba(30,33,50,0.8)';
+    gl.lineWidth = thick;
+    gl.beginPath(); gl.moveTo(base.x,base.y); gl.lineTo(top.x,top.y); gl.stroke();
+    gl.beginPath(); gl.moveTo(top.x,top.y); gl.lineTo(arm.x,arm.y); gl.stroke();
+
+    // 灯光
+    const flick = 0.7+Math.sin(t*0.004+sl.flk)*0.05;
+    const lr = Math.max(10, 50*(1-sl.z/FAR));
+    const lg = gl.createRadialGradient(arm.x,arm.y,0,arm.x,arm.y,lr);
+    lg.addColorStop(0,`rgba(255,200,120,${0.2*flick})`);
+    lg.addColorStop(0.5,`rgba(255,180,80,${0.06*flick})`);
+    lg.addColorStop(1,'rgba(0,0,0,0)');
+    gl.fillStyle = lg;
+    gl.beginPath(); gl.arc(arm.x,arm.y,lr,0,Math.PI*2); gl.fill();
+
+    // 灯泡
+    gl.fillStyle = `rgba(255,230,170,${0.85*flick})`;
+    gl.beginPath(); gl.arc(arm.x,arm.y,Math.max(1,2*(1-sl.z/FAR)),0,Math.PI*2); gl.fill();
+
+    // 地面光斑
+    const gp = worldToScreen(lx+sl.side*(-2), 0, sl.z);
+    const gg = gl.createRadialGradient(gp.x,gp.y,0,gp.x,gp.y,lr*0.7);
+    gg.addColorStop(0,`rgba(255,200,120,${0.05*flick})`);
+    gg.addColorStop(1,'rgba(0,0,0,0)');
+    gl.fillStyle = gg;
+    gl.beginPath(); gl.ellipse(gp.x,gp.y,lr*0.7,lr*0.15,0,0,Math.PI*2); gl.fill();
+  }
+}
+
+// =============================================================
+//  霓虹地面反射
+// =============================================================
+function drawNeonReflections() {
+  for (const b of [...leftBlds,...rightBlds]) {
+    if (!b.sign) continue;
+    const flick = Math.sin(t*0.003+b.sign.flk);
+    const alpha = 0.02 + flick*0.01;
+    if (alpha <= 0) continue;
+    const sz = b.z + b.w*0.5;
+
+    // 地面反射光条
+    for (let dz = -5; dz <= 5; dz += 1.5) {
+      const gz = sz + dz;
+      if (gz < NEAR || gz > FAR) continue;
+      const gp = worldToScreen(0, 0, gz);
+      const gSize = Math.max(3, 12*(1-gz/FAR));
+      const da = alpha * (1 - Math.abs(dz)/6);
+      if (da > 0.005) {
+        gl.fillStyle = hexA(b.sign.color, da);
+        gl.beginPath();
+        gl.ellipse(gp.x, gp.y, gSize*1.5, gSize*0.2, 0, 0, Math.PI*2);
+        gl.fill();
+      }
+    }
+  }
+}
+
+// =============================================================
+//  雨
+// =============================================================
+function drawRain() {
+  gl.save();
+  const wind = Math.sin(t*0.001)*0.3;
+  for (const d of rainData) {
+    d.y -= d.spd * 0.016;
+    d.x += wind * 0.016;
+    if (d.y < -5) { Object.assign(d, mkR()); d.y = 50+Math.random()*20; }
+
+    const p1 = worldToScreen(d.x, d.y, d.z);
+    const p2 = worldToScreen(d.x+0.02, d.y+d.len, d.z);
+    if (p1.x<-20||p1.x>W+20||p1.y<-20||p1.y>H+20) continue;
+
+    // 鼠标推开
+    const ddx=p1.x-mx, ddy=p1.y-my, dd=Math.sqrt(ddx*ddx+ddy*ddy);
+    let ox=0;
+    if(dd<50) ox=ddx*(50-dd)/50*0.12;
+
+    const a = d.a*(1+lightning*0.5);
+    gl.beginPath();
+    gl.moveTo(p1.x+ox,p1.y);
+    gl.lineTo(p2.x+ox,p2.y);
+    gl.strokeStyle = `rgba(170,190,230,${a})`;
+    gl.lineWidth = d.z<30 ? 1.3 : d.z<80 ? 0.9 : 0.5;
+    gl.stroke();
+  }
+  gl.restore();
+}
+
+// =============================================================
+//  溅射 & 涟漪
+// =============================================================
+function spawnSplash() {
+  if (Math.random()>0.25) return;
+  const sx=(Math.random()-0.5)*STREET_WIDTH*0.7;
+  const sz=3+Math.random()*60;
+  const sp=worldToScreen(sx,0,sz);
+  for(let i=0;i<2;i++)
+    splashes.push({x:sp.x,y:sp.y,vx:(Math.random()-.5)*2,vy:-1-Math.random()*2,life:1,sz:0.5+Math.random()});
+}
+function drawSplashes() {
+  for(let i=splashes.length-1;i>=0;i--){
+    const s=splashes[i];
+    s.x+=s.vx;s.y+=s.vy;s.vy+=0.12;s.life-=0.04;
+    if(s.life<=0){splashes.splice(i,1);continue;}
+    gl.fillStyle=`rgba(170,190,230,${s.life*0.25})`;
+    gl.beginPath();gl.arc(s.x,s.y,s.sz*s.life,0,Math.PI*2);gl.fill();
+  }
+}
+function drawRipples() {
+  for(let i=ripples.length-1;i>=0;i--){
+    const r=ripples[i];
+    r.r+=r.spd;r.a*=0.97;
+    if(r.a<0.01||r.r>r.maxR){ripples.splice(i,1);continue;}
+    gl.beginPath();gl.ellipse(r.x,r.y,r.r,r.r*0.22,0,0,Math.PI*2);
+    gl.strokeStyle=`rgba(100,170,255,${r.a*0.45})`;gl.lineWidth=1.2;gl.stroke();
+    if(r.r>5){
+      gl.beginPath();gl.ellipse(r.x,r.y,r.r*0.6,r.r*0.13,0,0,Math.PI*2);
+      gl.strokeStyle=`rgba(100,170,255,${r.a*0.25})`;gl.lineWidth=0.8;gl.stroke();
+    }
+  }
+}
+
+// =============================================================
+//  雾
+// =============================================================
+let fogP=[];
+function initFog(){
+  fogP=[];
+  for(let i=0;i<15;i++)
+    fogP.push({x:Math.random()*W,y:H*0.25+Math.random()*H*0.35,w:150+Math.random()*400,spd:0.08+Math.random()*0.18,a:0.012+Math.random()*0.018,ph:Math.random()*6.28});
+}
+function drawFog(){
+  for(const f of fogP){
+    f.x+=f.spd;if(f.x>W+f.w)f.x=-f.w;
+    const br=Math.sin(t*0.0005+f.ph)*0.004;
+    const fg=gl.createRadialGradient(f.x,f.y,0,f.x,f.y,f.w/2);
+    fg.addColorStop(0,`rgba(130,150,190,${f.a+br})`);
+    fg.addColorStop(1,'rgba(0,0,0,0)');
+    gl.fillStyle=fg;
+    gl.fillRect(f.x-f.w/2,f.y-f.w/3,f.w,f.w*0.66);
+  }
+}
+
+// =============================================================
+//  鼠标追光 & 闪电
+// =============================================================
+function drawGlow(){
+  const g=gl.createRadialGradient(mx,my,0,mx,my,80);
+  g.addColorStop(0,'rgba(255,220,150,0.025)');
+  g.addColorStop(1,'rgba(0,0,0,0)');
+  gl.fillStyle=g;gl.beginPath();gl.arc(mx,my,80,0,Math.PI*2);gl.fill();
+}
+function updateLt(){
+  if(lightning>0)lightning*=0.85;
+  if(lightning<0.01)lightning=0;
+  ltT++;
+  if(ltT>350+Math.random()*600){
+    lightning=0.4+Math.random()*0.5;
+    if(Math.random()>0.5)setTimeout(()=>lightning=0.2+Math.random()*0.3,100);
+    ltT=0;
+  }
+}
+function drawLt(){
+  if(lightning>0.01){
+    gl.fillStyle=`rgba(200,210,255,${lightning*0.08})`;
+    gl.fillRect(0,0,W,H);
+  }
+}
+
+// =============================================================
+//  工具
+// =============================================================
+function hexA(hex,a){
+  const r=parseInt(hex.slice(1,3),16),g=parseInt(hex.slice(3,5),16),b=parseInt(hex.slice(5,7),16);
+  return`rgba(${r},${g},${b},${a})`;
+}
+
+// =============================================================
+//  主循环
+// =============================================================
+function frame(){
+  t++;
+  mx+=(tmx-mx)*0.05;
+  my+=(tmy-my)*0.05;
+  gl.clearRect(0,0,W,H);
+
+  drawSky();
+  drawFarSkyline();
+
+  // 先画远处建筑，再画近处（自然遮挡）
+  drawBuildings(leftBlds, -1);
+  drawBuildings(rightBlds, 1);
+  drawStreet();
+  drawNeonReflections();
+  drawLights();
+  drawForeground();
+  drawFog();
+  drawRain();
+  spawnSplash();
+  drawSplashes();
+  drawRipples();
+  drawGlow();
+  updateLt();
+  drawLt();
+
+  cur.style.left=tmx+'px';cur.style.top=tmy+'px';
+  requestAnimationFrame(frame);
+}
+
+// =============================================================
+//  事件
+// =============================================================
+addEventListener('mousemove',e=>{tmx=e.clientX;tmy=e.clientY});
+addEventListener('click',e=>{
+  for(let i=0;i<4;i++) ripples.push({x:e.clientX+(Math.random()-.5)*25,y:e.clientY+(Math.random()-.5)*8,r:0,maxR:20+Math.random()*30,a:0.6,spd:0.5+Math.random()*0.4});
+  for(let i=0;i<6;i++) splashes.push({x:e.clientX+(Math.random()-.5)*20,y:e.clientY,vx:(Math.random()-.5)*4,vy:-2-Math.random()*3,life:1,sz:1+Math.random()*2});
+});
+addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();lightning=0.5+Math.random()*0.5}});
+addEventListener('touchmove',e=>{e.preventDefault();tmx=e.touches[0].clientX;tmy=e.touches[0].clientY},{passive:false});
+addEventListener('touchstart',e=>{
+  tmx=e.touches[0].clientX;tmy=e.touches[0].clientY;
+  for(let i=0;i<3;i++) ripples.push({x:tmx+(Math.random()-.5)*25,y:tmy+(Math.random()-.5)*8,r:0,maxR:20+Math.random()*30,a:0.5,spd:0.5+Math.random()*0.3});
+});
+
+resize();
+initFog();
+frame();
+</script>
+</body>
+</html>
